@@ -1,0 +1,66 @@
+{
+  "slug": "benchmate-workshop-booking",
+  "title": "BenchMate: Community Workshop Booking",
+  "stage": "calibrated",
+  "domain": "makerspace",
+  "stack": {
+    "runtime": "node",
+    "framework": "express",
+    "frontend": "react-vite",
+    "database": "sqlite",
+    "testRunner": "node:test"
+  },
+  "difficulty": "junior",
+  "timeboxMinutes": 60,
+  "topics": [
+    "sqlite-indexing",
+    "resource-ownership"
+  ],
+  "baselineEndpoints": [
+    "GET /api/health",
+    "GET /api/tools",
+    "GET /api/reservations",
+    "POST /api/reservations",
+    "PATCH /api/reservations/:id/cancel"
+  ],
+  "frontendOverview": "React workshop dashboard with category-filtered tool inventory, a reservation form, reservation history, and an API request inspector.",
+  "reproCheck": {
+    "command": "npm run repro",
+    "demonstrates": "Seeds 20,000 workshop tools and reports the category-list query plan and latency, then demonstrates that one member can cancel another member's active reservation."
+  },
+  "tasks": [
+    {
+      "id": "task-1",
+      "title": "Speed Up Category Tool Search",
+      "layer": "backend",
+      "category": "database",
+      "weight": 50,
+      "estimatedMinutes": 20,
+      "summary": "Optimize the category-filtered tool inventory query for a large workshop catalog.",
+      "contracts": [
+        "GET /api/tools?category=woodworking returns { items, total }; items match the exact category and are sorted by name ASC, then id ASC.",
+        "The equivalent SQLite query uses an index for category filtering and ordered results; EXPLAIN QUERY PLAN must show SEARCH using an index rather than a full table scan."
+      ],
+      "edgeCases": [
+        "A category with no matching tools returns 200 with { items: [], total: 0 }."
+      ]
+    },
+    {
+      "id": "task-2",
+      "title": "Protect Reservation Cancellation Ownership",
+      "layer": "backend",
+      "category": "security",
+      "weight": 50,
+      "estimatedMinutes": 25,
+      "summary": "Prevent members from cancelling active reservations owned by another member.",
+      "contracts": [
+        "PATCH /api/reservations/:id/cancel requires a valid X-User-Id header; a missing or unknown member returns 401 with { error: 'UNAUTHORIZED' }.",
+        "The reservation owner can cancel their active reservation and receives 200 with { reservation }; the returned reservation has status 'cancelled'.",
+        "A reservation owned by another member or a nonexistent reservation returns 404 with { error: 'RESERVATION_NOT_FOUND' } and does not change any reservation state."
+      ],
+      "edgeCases": [
+        "Cancelling an already-cancelled reservation returns 409 with { error: 'RESERVATION_NOT_ACTIVE' }."
+      ]
+    }
+  ]
+}

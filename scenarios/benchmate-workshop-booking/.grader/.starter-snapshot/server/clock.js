@@ -1,0 +1,19 @@
+let activeClock = { now: () => Date.now() };
+
+export function createClock(initialTime = Date.now()) {
+  let current = initialTime;
+  return {
+    now: () => current,
+    advance: (ms) => {
+      current += ms;
+    },
+  };
+}
+
+export function setClock(clock) {
+  activeClock = clock || { now: () => Date.now() };
+}
+
+export function getClock() {
+  return activeClock;
+}

@@ -1,0 +1,31 @@
+# Dependencies
+**/node_modules/
+
+# Build outputs
+**/dist/
+.dist/
+
+# Prisma generated outputs & local SQLite databases
+**/generated/
+scenarios/*/data/*.db
+scenarios/*/data/*.db-journal
+scenarios/*/data/*.db-shm
+scenarios/*/data/*.db-wal
+scenarios/*/data/*.sqlite
+scenarios/*/data/*.sqlite-journal
+scenarios/*/data/*.sqlite-shm
+scenarios/*/data/*.sqlite-wal
+
+# Ephemeral attempt timers
+scenarios/*/.grader/.attempt.json
+
+# Local agent skills & authoring pipeline
+.agents/
+
+# Local promo video workspace & renders
+promo-video/
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db
+*.log

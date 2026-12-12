@@ -1,0 +1,9 @@
+{
+  "sealedAt": "2026-12-10T13:22:50.315Z",
+  "files": {
+    "blueprint.json": "00783a4b73f20cc12f5c50ec61448e4684391856e51b0152ed3bb0391fe5678b",
+    "tests/baseline.test.mjs": "bd823fe19fdd72406f839755166e4520aac795ec84f7dc2aac052596caa454f8",
+    ".grader/task-1.test.mjs": "c47a7c6099e95bb1f2338da150249d0059bc49c3ad781c71e8eb6653cd584ec7",
+    ".grader/task-2.test.mjs": "aeffa48adeb5d4643e7aebf456253dddcd4a95906f77a00d3cebfce8ec0079bd"
+  }
+}
