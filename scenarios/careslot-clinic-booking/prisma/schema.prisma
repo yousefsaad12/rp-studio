@@ -1,0 +1,55 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id           Int            @id @default(autoincrement())
+  name         String
+  role         String
+  appointments Appointment[]
+  idempotency  IdempotencyRecord[]
+}
+
+model Doctor {
+  id       Int    @id @default(autoincrement())
+  name     String
+  specialty String
+  slots    Slot[]
+}
+
+model Slot {
+  id        Int           @id @default(autoincrement())
+  doctorId  Int
+  startsAt  DateTime
+  status    String        @default("available")
+  doctor    Doctor        @relation(fields: [doctorId], references: [id])
+  appointment Appointment?
+}
+
+model Appointment {
+  id        Int      @id @default(autoincrement())
+  patientId Int
+  slotId    Int      @unique
+  status    String   @default("confirmed")
+  createdAt DateTime @default(now())
+  patient   User     @relation(fields: [patientId], references: [id])
+  slot      Slot     @relation(fields: [slotId], references: [id])
+}
+
+model IdempotencyRecord {
+  id           Int      @id @default(autoincrement())
+  patientId    Int
+  key          String
+  payloadHash  String
+  status       Int
+  responseBody String
+  createdAt    DateTime @default(now())
+  patient      User     @relation(fields: [patientId], references: [id])
+
+  @@unique([patientId, key])
+  @@index([patientId, key])
+}

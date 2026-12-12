@@ -1,0 +1,11 @@
+{
+  "sealedAt": "2026-12-12T19:59:17.477Z",
+  "blueprintContractHash": "730b5bce3a83de0ab8a54acdd260eb922434112edc7d5a587ab3a6d3c3b30c51",
+  "files": {
+    "tests/baseline.test.mjs": "c4704edfb7cd3b5315d8a1bd7c9739702482ce1327d6b6d2d5fb623574503d4b",
+    "tests/helpers/prismaTestContext.mjs": "18ec6c3d564852a908323b2ba84fe4d714a0c229966ceb3de62520801edd7f55",
+    ".grader/.starter-snapshot/tests/baseline.test.mjs": "c4704edfb7cd3b5315d8a1bd7c9739702482ce1327d6b6d2d5fb623574503d4b",
+    ".grader/task-1.test.mjs": "854cdbd52e8ab1331b964c6b72842bc3ef13b049d2297ba6535ef88f161b9f66",
+    ".grader/task-2.test.mjs": "db99b51c1a0149205ddde8aa6a17954e18aefd5d3fde7615f57be93c2333842a"
+  }
+}

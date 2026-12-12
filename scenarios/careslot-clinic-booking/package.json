@@ -1,0 +1,41 @@
+{
+  "name": "careslot-clinic-booking",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "node ../../.agents/skills/assessment-scaffolder/scripts/dev-runner.mjs",
+    "start": "prisma generate && prisma migrate deploy && prisma db seed && node --env-file=.env --no-warnings=ExperimentalWarning server/index.js",
+    "build": "vite build",
+    "repro": "node --no-warnings=ExperimentalWarning tests/repro.mjs",
+    "test:baseline": "node --no-warnings=ExperimentalWarning --test tests/baseline.test.mjs",
+    "test:grade": "node ../../.agents/skills/assessment-grader/scripts/run-grader.mjs",
+    "postinstall": "prisma generate",
+    "db:generate": "prisma generate",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:seed": "prisma db seed",
+    "db:setup": "prisma generate && prisma migrate deploy && prisma db seed",
+    "diff": "node ../../.agents/skills/assessment-scaffolder/scripts/snapshot.mjs diff",
+    "reset": "node ../../.agents/skills/assessment-scaffolder/scripts/snapshot.mjs reset && prisma generate"
+  },
+  "dependencies": {
+    "@prisma/adapter-better-sqlite3": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "dotenv": "18.0.10",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "prisma": "7.10.1",
+    "vite": "^6.2.0"
+  },
+  "overrides": {
+    "effect": "3.22.6"
+  }
+}
