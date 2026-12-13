@@ -25,6 +25,9 @@ scenarios/*/.grader/.attempt.json
 # Local promo video workspace & renders
 promo-video/
 
+# Local planning docs
+ROADMAP.md
+
 # OS / Editor noise
 .DS_Store
 Thumbs.db

@@ -12,9 +12,3 @@ export async function listTools(category) {
   `).all(...values);
   return { items, total: items.length };
 }
-
-
-
-/* i think we have here a problem that we get a an instance of db in every request,
-
-*/

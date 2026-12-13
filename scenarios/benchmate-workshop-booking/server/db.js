@@ -16,7 +16,6 @@ export function createDb(filename = ':memory:') {
       category TEXT NOT NULL,
       location TEXT NOT NULL,
       condition TEXT NOT NULL
-      /* i think here we need to add index to category and name to make the query faster */
     );
     CREATE TABLE reservations (
       id INTEGER PRIMARY KEY,
@@ -27,9 +26,6 @@ export function createDb(filename = ':memory:') {
       status TEXT NOT NULL DEFAULT 'active',
       created_at TEXT NOT NULL
     );
-
-    CREATE INDEX idx_tools_category ON tools(category);
-    CREATE INDEX idx_tools_name ON tools(name);
   `);
 
   const insertUser = db.prepare('INSERT INTO users (id, name) VALUES (?, ?)');

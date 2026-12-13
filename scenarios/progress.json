@@ -1,0 +1,13 @@
+{
+  "attempts": [
+    {
+      "slug": "careslot-clinic-booking",
+      "domain": "healthcare",
+      "topics": ["atomic-conditional-updates", "idempotency"],
+      "difficulty": "mid",
+      "timeboxMinutes": 60,
+      "stage": "calibrated"
+    }
+  ],
+  "weakAreas": []
+}

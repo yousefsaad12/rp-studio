@@ -14,18 +14,6 @@ function reservationById(id) {
   `).get(id);
 }
 
-function reservationByIdAndUserId(id, userId) {
-  return getDb().prepare(`
-    SELECT r.id, r.tool_id AS toolId, t.name AS toolName,
-      r.user_id AS userId, u.name AS userName, r.start_date AS startDate,
-      r.end_date AS endDate, r.status, r.created_at AS createdAt
-    FROM reservations r
-    JOIN tools t ON t.id = r.tool_id
-    JOIN users u ON u.id = r.user_id
-    WHERE r.id = ? AND r.user_id = ?
-  `).get(id, userId);
-}
-
 function parseMemberId(header) {
   const userId = Number(header);
   if (!header || !Number.isInteger(userId) || !getDb().prepare('SELECT id FROM users WHERE id = ?').get(userId)) {
@@ -86,18 +74,14 @@ export async function createReservation(userHeader, input = {}) {
 
 export async function cancelReservation(id, userHeader) {
   const userId = parseMemberId(userHeader);
-
   const reservationId = Number(id);
   const db = getDb();
-  const reservation = Number.isInteger(reservationId) ? reservationByIdAndUserId(reservationId, userId) : null;
+  const reservation = Number.isInteger(reservationId) ? reservationById(reservationId) : null;
   if (!reservation) {
     throw new HttpError(404, 'RESERVATION_NOT_FOUND');
   }
   if (reservation.status !== 'active') {
     throw new HttpError(409, 'RESERVATION_NOT_ACTIVE');
-  }
-  if (reservation.userId !== userId) {
-    throw new HttpError(404, 'RESERVATION_NOT_FOUND');
   }
   db.prepare("UPDATE reservations SET status = 'cancelled' WHERE id = ?").run(reservationId);
   return reservationById(reservationId);
