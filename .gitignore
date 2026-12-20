@@ -21,6 +21,7 @@ scenarios/*/.grader/.attempt.json
 
 # Local agent skills & authoring pipeline
 .agents/
+AGENTS.md
 
 # Local promo video workspace & renders
 promo-video/
