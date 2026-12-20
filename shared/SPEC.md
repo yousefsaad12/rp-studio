@@ -42,7 +42,7 @@ Aligned with `.agents/skills/assessment-scaffolder/scripts/stack-profiles.ts` (`
 | `express` | `node` | `express` | `prisma` | **`node:test`**, `vitest`, `jest` | `sqlite` |
 | `nestjs` | `node` | `nestjs` | `prisma` | **`jest`**, `vitest` | `sqlite` |
 | `node-http` | `node` | `node-http` | `prisma` | **`node:test`**, `vitest`, `jest` | `sqlite` |
-| `dotnet` | `dotnet` | `dotnet` | `ef-core`, `dapper` | **`dotnet-test`** | `sqlite` |
+| `dotnet` | `dotnet` | `dotnet` | `ef-core` | **`dotnet-test`** | `sqlite` |
 | `go` | `go` | `net-http`, `chi`, `gin` | `sqlc`, `gorm`, `database-sql` | **`go-test`** | `sqlite` |
 
 ---

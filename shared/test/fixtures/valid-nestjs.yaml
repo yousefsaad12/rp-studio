@@ -1,0 +1,19 @@
+slug: ecommerce-sqlite-hardening
+title: "ShopLite: SQL Indexing & Atomic Checkout"
+version: "1.0.0"
+difficulty: mid
+xpReward: 150
+
+stack:
+  runtime: node
+  framework: nestjs
+  orm: prisma
+  database: sqlite
+
+healthcheck:
+  url: "http://localhost:3001/api/health"
+
+commands:
+  dev: "npm run dev"
+  repro: "npm run repro"
+  testBaseline: "npm run test:baseline"

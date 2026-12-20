@@ -1,0 +1,27 @@
+slug: ecommerce-sqlite-hardening
+title: "ShopLite: SQL Indexing & Atomic Checkout"
+version: "1.0.0"
+difficulty: mid
+timeboxMinutes: 60
+xpReward: 150
+
+stack:
+  runtime: node
+  framework: express
+  orm: prisma
+  database: sqlite
+  frontend: react-vite
+  testRunner: "node:test"
+
+image: "ghcr.io/rp-studio/ecommerce-sqlite-hardening:express-1.0.0"
+
+healthcheck:
+  url: "http://localhost:3001/api/health"
+  intervalMs: 1000
+  timeoutMs: 30000
+
+commands:
+  setup: "npm run db:setup"
+  dev: "npm run dev"
+  repro: "npm run repro"
+  testBaseline: "npm run test:baseline"

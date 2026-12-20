@@ -1,0 +1,21 @@
+slug: ecommerce-sqlite-hardening
+title: "ShopLite: SQL Indexing & Atomic Checkout"
+version: "1.0.0"
+difficulty: senior
+xpReward: 200
+
+stack:
+  runtime: go
+  framework: chi
+  orm: sqlc
+  database: sqlite
+
+image: "ghcr.io/rp-studio/ecommerce-sqlite-hardening:go-1.0.0"
+
+healthcheck:
+  url: "http://localhost:3001/api/health"
+
+commands:
+  dev: "go run ./cmd/server"
+  repro: "go run ./tests/repro.go"
+  testBaseline: "go test -v ./tests/..."

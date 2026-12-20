@@ -1,0 +1,19 @@
+slug: ecommerce-sqlite-hardening
+title: "ShopLite: SQL Indexing & Atomic Checkout"
+version: "1.0.0"
+difficulty: mid
+xpReward: 150
+
+stack:
+  runtime: dotnet
+  framework: dotnet
+  orm: ef-core
+  database: sqlite
+
+healthcheck:
+  url: "http://localhost:3001/api/health"
+
+commands:
+  dev: "dotnet watch run --project server"
+  repro: "dotnet run --project tests/Repro"
+  testBaseline: "dotnet test tests/BaselineTests --nologo"
