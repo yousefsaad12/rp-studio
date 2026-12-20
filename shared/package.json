@@ -21,7 +21,7 @@
     "vitest": "^5.1.2"
   },
   "scripts": {
-    "build": "tsc --build tsconfig.build.json",
+    "build": "tsc",
     "test": "vitest run"
   }
 }
