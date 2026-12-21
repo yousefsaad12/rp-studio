@@ -2,7 +2,7 @@
 
 A multi-stack **repo-based backend coding assessment platform** for packaging, running, and deterministically grading realistic, time-boxed **60-minute full-stack scenarios** (**React + Vite** UI + **SQLite** + choice of **Express**, **NestJS**, **Node `node:http`**, **.NET**, or **Go**).
 
-Built as a pnpm monorepo (`@rp-studio/shared`, `@rp-studio/cli`, and upcoming `api/` & `web/`), RP Studio packages scenarios into downloadable Docker images so developers can pull a stack, edit code locally with hot reload, and run deterministic local grading suites.
+Built as a pnpm monorepo (`@rp-studio/shared`, `@rp-studio/packager`, `@rp-studio/cli`, and upcoming `api/` & `web/`), RP Studio packages scenarios into downloadable Docker images so developers can pull a stack, edit code locally with hot reload, and run deterministic local grading suites.
 
 ---
 
@@ -10,7 +10,7 @@ Built as a pnpm monorepo (`@rp-studio/shared`, `@rp-studio/cli`, and upcoming `a
 
 ```text
 [Packaging]   1. Author & calibrate scenario (stack + SQLite + React UI + assessment.yaml)
-              2. Package into downloadable Docker image (`rp-studio pack` -> build & push image + manifest)
+              2. Package into downloadable Docker image (`rp-studio-pack pack` -> build & push image + manifest) [private @rp-studio/packager]
 
 [Developer]   3. Choose scenario + stack (`express` | `nestjs` | `node-http` | `dotnet` | `go`)
               4. Download image & starter workspace (`rp-studio pull <slug> --stack=<stack>`)
@@ -36,7 +36,8 @@ Built as a pnpm monorepo (`@rp-studio/shared`, `@rp-studio/cli`, and upcoming `a
 ```text
 rp-studio/
 ├── shared/           # @rp-studio/shared — Pure TS + Zod assessment manifest contract & stack matrix (DONE)
-├── cli/              # @rp-studio/cli — Packaging, Docker runtime & local grading CLI (IN PROGRESS — spec ready)
+├── packager/         # @rp-studio/packager — Private maintainer CLI for scenario packaging & image builds (IN PROGRESS)
+├── cli/              # @rp-studio/cli — Candidate-facing Docker runtime & local grading CLI (Block 3+)
 ├── api/              # NestJS + Prisma + PostgreSQL platform API (Planned — Milestone 2)
 ├── web/              # Minimal web dashboard (Planned — Milestone 2)
 ├── scenarios/        # Full-stack practice scenarios
@@ -52,8 +53,10 @@ rp-studio/
   - 5-profile multi-stack compatibility matrix, `testRunner` auto-inference, `deriveStackProfile()`, and `buildImageRef()` (`<registry>/<slug>:<profile>-<version>`).
   - Strict YAML parser (`parseAssessmentYaml` / `safeParseAssessmentYaml`) with cross-field validation.
   - Full Vitest suite (**32/32 tests passing**) covering valid fixtures for all 5 stacks and 4 invalid failure cases, plus clean ESM `dist/` build.
-- **`@rp-studio/cli`** ([`cli/SPEC.md`](./cli/SPEC.md)) — **In Progress (Block 2)**
-  - Architecture decisions and CLI contract locked for `rp-studio pack` (per-profile `Dockerfile`, `.dockerignore`, and `docker-compose.yml` stamper + Docker build runner).
+- **`@rp-studio/packager`** (`packager/SPEC.md` on `feat/packager`) — **In Progress (Block 2)**
+  - Private maintainer CLI (`rp-studio-pack`) separated from the candidate-facing `@rp-studio/cli`; architecture decisions locked for `pack` (per-profile `Dockerfile`, `.dockerignore`, and `docker-compose.yml` stamper + Docker build runner).
+- **`@rp-studio/cli`** ([`cli/SPEC.md`](./cli/SPEC.md)) — **Next (Block 3+)**
+  - Strictly candidate-facing CLI (`info`, `pull`, `up`, `down`, `repro`, `test`, `report`, `hint`, `debrief`, `login`, `submit`).
 
 ---
 
@@ -63,7 +66,7 @@ Full block specifications, dependencies, and milestone gates live in [`ROADMAP.m
 
 ### Milestone 1 — Local Multi-Stack Scenario, Image Packaging & CLI Grader
 - [x] **Block 1:** Assessment contract & multi-stack schema (`@rp-studio/shared`) — **DONE**
-- [ ] **Block 2:** Scenario packaging & image builder (`rp-studio pack`) — **IN PROGRESS** *(spec locked in [`cli/SPEC.md`](./cli/SPEC.md); implementation Steps 1–5 next)*
+- [ ] **Block 2:** Scenario packaging & image builder (`rp-studio-pack pack` in `@rp-studio/packager`) — **IN PROGRESS** *(split from `@rp-studio/cli`; Steps 1–5 next)*
 - [ ] **Block 3:** CLI skeleton & scenario info (`rp-studio info`)
 - [ ] **Block 4:** Image & workspace fetcher (`rp-studio pull`) + `diff` / `reset`
 - [ ] **Block 5:** Docker runtime manager (`up`, `down`, `repro`)
