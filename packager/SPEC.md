@@ -17,7 +17,10 @@
 | **Multi-Stack Templates** | Per-profile template registry (**Strategy pattern**) keyed by `StackProfile` (`express`, `nestjs`, `node-http`, `dotnet`, `go`) | Small template files per profile instead of one mega-Dockerfile. |
 | **Live Local Editing** | Host bind mount (`.:/app`) + anonymous dependency volume (`/app/node_modules`, etc.) + polling watch env vars + `init: true` | Candidates cannot install arbitrary new packages on the host without recreating the container (fits 60-min assessments). |
 | **Container Topology (M1)** | Single dev container (`app`) running backend (`:3001`) + React/Vite (`:5173`) with `init: true` (tini signal handling) | Combined container logs; revisit if Go/.NET frontend isolation is needed later. |
+| **External Access (No Nginx in M1)** | Direct Docker port mapping (`3001:3001`, `5173:5173`) + `0.0.0.0` binding instead of an Nginx reverse proxy | Two `localhost` ports (`:5173` UI, `:3001` API) instead of a single `:80` URL, in exchange for zero extra process supervision and out-of-the-box Vite HMR WebSockets. Revisit for production hosting or reverse-proxy scenarios. |
+| **Base Image Family (`glibc` vs. `musl`)** | Debian `bookworm` (`node:22-bookworm-slim`, `golang:1.23-bookworm`, `dotnet/sdk:8.0`) instead of `alpine` | ~60–100 MB larger base image, in exchange for prebuilt native binaries (`better-sqlite3`, Prisma engines) working reliably without `musl` / C++ build failures. |
 | **Artifact Model (M1)** | Docker image is the single artifact — `.dockerignore` ensures clean starter files are baked into `/app` so Block 4 (`pull`) can extract them via `docker create` + `docker cp` | Defers separate `starter.tar.gz` CDN bundles until Milestone 2. |
+| **Execution Runtime (M1 vs. Codespaces)** | Local Docker Desktop + OCI image first; keep BYO-Cloud (`devcontainer.json` + GitHub Codespaces) as a future zero-install add-on | Candidates need Docker locally in M1, in exchange for avoiding GitHub account/quota limits, billing surprises, and keeping full control over local workflow. |
 
 ---
 
