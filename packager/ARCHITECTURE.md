@@ -47,6 +47,7 @@ packager/
     ├── cli.ts                    # Commander program factory: createProgram()
     ├── cli.test.ts               # CLI smoke tests (flags, --help, @rp-studio/shared)
     ├── manifest.ts               # I/O: reads assessment.yaml, validates via @rp-studio/shared (Result pattern)
+    ├── stamper.ts                # I/O: fail-closed file stamper (pre-check + dryRun + force/"wx" write)
     └── templates/                # PURE CORE (zero fs / zero Docker)
         ├── types.ts              # GeneratedTemplates, ProfileTemplateStrategy, TemplateRegistry
         ├── dockerignore.ts       # BASE_DOCKERIGNORE_ENTRIES + buildDockerignore(extras)
@@ -68,6 +69,7 @@ packager/
 | **Composition over Inheritance** | `NODE_STRATEGY`, `NODE_RUNTIME_LINES`, `BASE_DOCKERIGNORE_ENTRIES` | `express`, `node-http`, and `nestjs` share one strategy; `.NET` and `Go` reuse the Node 22 copy lines and shared `.dockerignore` base. |
 | **Single Source of Truth** | `deriveStackProfile()` & `buildImageRef()` from `@rp-studio/shared` | Guarantees `rp-studio-pack` and `rp-studio` always agree on stack profiles and image tags. |
 | **Result Pattern + Parse, Don't Validate** | `src/manifest.ts` (`LoadManifestResult`) | Turns missing/invalid `assessment.yaml` into typed `{ ok: false, kind, issues }` values instead of uncaught stack traces. |
+| **Fail-Closed Pre-Check + Atomic `wx`** | `src/stamper.ts` (`stampTemplates`) | Pre-checks all 3 files before writing any so conflicts never leave half-written folders; uses `"wx"` flag for OS-level overwrite safety unless `--force` is passed. |
 
 ---
 
