@@ -1,4 +1,7 @@
 import { Command } from "commander";
+import { formatManifestError } from "./manifest.js";
+import { runPack } from "./pack.js";
+import { STAMPED_FILENAMES } from "./stamper.js";
 
 export const DEFAULT_REGISTRY = "ghcr.io/rp-studio";
 
@@ -23,10 +26,46 @@ interface RawPackFlags {
   build: boolean;
 }
 
-function defaultPackHandler(options: PackCommandOptions): void {
-  throw new Error(
-    `pack handler not yet implemented (received dir="${options.dir}", registry="${options.registry}")`,
-  );
+async function defaultPackHandler(options: PackCommandOptions): Promise<void> {
+  const result = await runPack({
+    dir: options.dir,
+    registry: options.registry,
+    dryRun: options.dryRun,
+    force: options.force,
+  });
+
+  if (!result.ok) {
+    if (result.stage === "manifest") {
+      console.error(formatManifestError(result.failure));
+    } else {
+      console.error(result.failure.message);
+    }
+    process.exitCode = 1;
+    return;
+  }
+
+  if (result.dryRun) {
+    console.log(`[dry-run] Validated manifest (${result.profile})`);
+    console.log(`[dry-run] Planned image: ${result.imageRef}`);
+    console.log(
+      `[dry-run] Planned files in ${result.dir}: ${STAMPED_FILENAMES.join(", ")}`,
+    );
+    if (result.existingFiles.length > 0) {
+      console.log(
+        `[dry-run] Already existing: ${result.existingFiles.join(", ")} (re-run with --force to overwrite)`,
+      );
+    }
+    return;
+  }
+
+  console.log(`Validated manifest (${result.profile}) -> ${result.imageRef}`);
+  console.log(`Stamped ${result.writtenFiles.join(", ")} in ${result.dir}`);
+
+  if (options.build) {
+    console.log(
+      "Note: Docker build runner is not wired yet (Step 4). Pass --no-build to silence this notice.",
+    );
+  }
 }
 
 export function createProgram(options: CreateProgramOptions = {}): Command {

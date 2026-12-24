@@ -18,17 +18,21 @@ We strictly separate **pure template generation** (zero filesystem or Docker I/O
 
 ```mermaid
 flowchart LR
-  CLI["CLI Entrypoint\n(src/index.ts -> src/cli.ts)"]
+  CLI["CLI Adapter\n(src/index.ts -> src/cli.ts)"]
+  Pack["Use-Case Orchestrator\n(src/pack.ts: runPack)"]
+  Manifest["Manifest Loader (I/O)\n(src/manifest.ts)"]
+  Core["Pure Template Registry\n(src/templates/ - Zero I/O)"]
+  Stamper["Safe File Stamper (I/O)\n(src/stamper.ts)"]
   Shared["@rp-studio/shared\n(safeParseAssessmentYaml,\nderiveStackProfile, buildImageRef)"]
-  Loader["Step 3: Manifest Loader\n& Safe File Stamper (I/O)"]
-  Core["Step 2: Pure Template Registry\n(src/templates/ - Zero I/O)"]
-  Docker["Step 4: Docker Runner\n(spawn docker build - I/O)"]
+  Docker["Step 4: Docker Runner (I/O)\n(spawn docker build)"]
 
-  CLI --> Loader
-  Loader --> Shared
-  Loader --> Core
+  CLI --> Pack
+  Pack --> Manifest
+  Pack --> Core
+  Pack --> Stamper
+  Manifest --> Shared
   Core --> Shared
-  CLI --> Docker
+  Pack -.-> Docker
 ```
 
 ---
@@ -44,10 +48,12 @@ packager/
 ├── ARCHITECTURE.md               # This file (structure + living build log)
 └── src/
     ├── index.ts                  # Thin Composition Root (#!/usr/bin/env node)
-    ├── cli.ts                    # Commander program factory: createProgram()
+    ├── cli.ts                    # Commander program factory + thin terminal adapter for runPack() (exitCode = 1 on failure)
     ├── cli.test.ts               # CLI smoke tests (flags, --help, @rp-studio/shared)
     ├── manifest.ts               # I/O: reads assessment.yaml, validates via @rp-studio/shared (Result pattern)
     ├── stamper.ts                # I/O: fail-closed file stamper (pre-check + dryRun + force/"wx" write)
+    ├── pack.ts                   # Use-Case Orchestrator: loadManifest -> generateTemplates -> stampTemplates
+    ├── pack.test.ts              # Temp-dir integration tests (valid, missing/invalid, --dry-run, --force)
     └── templates/                # PURE CORE (zero fs / zero Docker)
         ├── types.ts              # GeneratedTemplates, ProfileTemplateStrategy, TemplateRegistry
         ├── dockerignore.ts       # BASE_DOCKERIGNORE_ENTRIES + buildDockerignore(extras)
@@ -70,6 +76,7 @@ packager/
 | **Single Source of Truth** | `deriveStackProfile()` & `buildImageRef()` from `@rp-studio/shared` | Guarantees `rp-studio-pack` and `rp-studio` always agree on stack profiles and image tags. |
 | **Result Pattern + Parse, Don't Validate** | `src/manifest.ts` (`LoadManifestResult`) | Turns missing/invalid `assessment.yaml` into typed `{ ok: false, kind, issues }` values instead of uncaught stack traces. |
 | **Fail-Closed Pre-Check + Atomic `wx`** | `src/stamper.ts` (`stampTemplates`) | Pre-checks all 3 files before writing any so conflicts never leave half-written folders; uses `"wx"` flag for OS-level overwrite safety unless `--force` is passed. |
+| **Facade / Use-Case Orchestrator** | `src/pack.ts` (`runPack`) | Chains `loadManifest` → `generateTemplates` → `stampTemplates` into a single typed `RunPackResult` discriminated union (`stage: "manifest" \| "stamp"`), keeping `cli.ts` a thin I/O shell. |
 
 ---
 
@@ -82,8 +89,9 @@ packager/
   - Defined strict strategy contracts (`types.ts`).
   - Built pure `.dockerignore`, `Dockerfile` (all 5 stacks), and `docker-compose.yml` (`yaml` `stringify`) generators.
   - Wired `TEMPLATE_REGISTRY` + `generateTemplates()` + 8 Vitest tests covering all 5 profiles (`12/12` total passing).
-- [ ] **Step 3 — Manifest Loader & Safe File Stamper (I/O Boundary)**
-  - Read `[dir]/assessment.yaml`, validate with `safeParseAssessmentYaml()`, support `--dry-run`, and fail closed on existing files unless `--force` is passed.
+- [x] **Step 3 — Manifest Loader & Safe File Stamper (I/O Boundary)**
+  - Built `src/manifest.ts` (`loadManifest`, `formatManifestError`), `src/stamper.ts` (`stampTemplates` with pre-check, `--dry-run`, `--force`, and `"wx"`), and `src/pack.ts` (`runPack` orchestrator).
+  - Wired `runPack()` into `src/cli.ts` (`process.exitCode = 1` on failure) and verified with 7 real temp-dir Vitest integration tests (`19/19` total passing).
 - [ ] **Step 4 — Docker Build Runner (`spawn`, Preflight Check & `--no-build`)**
   - Verify Docker daemon (`docker info`), stream `docker build -t <imageRef> <dir>` with `shell: false`, and respect `--no-build`.
 - [ ] **Step 5 — End-to-End Docker Verification**
