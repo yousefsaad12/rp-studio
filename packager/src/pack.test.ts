@@ -1,8 +1,9 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_REGISTRY } from "./cli.js";
+import type { DockerRunner } from "./docker.js";
 import { formatManifestError, MANIFEST_FILENAME } from "./manifest.js";
 import { runPack } from "./pack.js";
 import { STAMPED_FILENAMES } from "./stamper.js";
@@ -61,6 +62,7 @@ describe("runPack integration (temp directories)", () => {
       registry: DEFAULT_REGISTRY,
       dryRun: false,
       force: false,
+      build: false,
     });
 
     expect(result.ok).toBe(true);
@@ -93,6 +95,7 @@ describe("runPack integration (temp directories)", () => {
       registry: DEFAULT_REGISTRY,
       dryRun: false,
       force: false,
+      build: false,
     });
 
     expect(result.ok).toBe(false);
@@ -120,6 +123,7 @@ describe("runPack integration (temp directories)", () => {
       registry: DEFAULT_REGISTRY,
       dryRun: false,
       force: false,
+      build: false,
     });
 
     expect(result.ok).toBe(false);
@@ -145,6 +149,7 @@ describe("runPack integration (temp directories)", () => {
       registry: DEFAULT_REGISTRY,
       dryRun: true,
       force: false,
+      build: true,
     });
 
     expect(result.ok).toBe(true);
@@ -172,6 +177,7 @@ describe("runPack integration (temp directories)", () => {
       registry: DEFAULT_REGISTRY,
       dryRun: true,
       force: false,
+      build: true,
     });
 
     expect(result.ok).toBe(true);
@@ -199,6 +205,7 @@ describe("runPack integration (temp directories)", () => {
       registry: DEFAULT_REGISTRY,
       dryRun: false,
       force: false,
+      build: false,
     });
 
     expect(result.ok).toBe(false);
@@ -227,6 +234,7 @@ describe("runPack integration (temp directories)", () => {
       registry: DEFAULT_REGISTRY,
       dryRun: false,
       force: true,
+      build: false,
     });
 
     expect(result.ok).toBe(true);
@@ -239,5 +247,89 @@ describe("runPack integration (temp directories)", () => {
     const dockerfile = await readFile(path.join(dir, "Dockerfile"), "utf8");
     expect(dockerfile).toContain("FROM node:22-bookworm-slim");
     expect(dockerfile).not.toContain("# old dockerfile");
+  });
+
+  it("skips dockerRunner completely when build is false (--no-build)", async () => {
+    const dir = await makeTempScenarioDir(VALID_ASSESSMENT_YAML);
+    const dockerRunner: DockerRunner = {
+      checkDaemon: vi.fn(),
+      buildImage: vi.fn(),
+    };
+
+    const result = await runPack(
+      {
+        dir,
+        registry: DEFAULT_REGISTRY,
+        dryRun: false,
+        force: false,
+        build: false,
+      },
+      { dockerRunner },
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.built).toBe(false);
+    expect(dockerRunner.checkDaemon).not.toHaveBeenCalled();
+    expect(dockerRunner.buildImage).not.toHaveBeenCalled();
+  });
+
+  it("runs checkDaemon then buildImage when build is true", async () => {
+    const dir = await makeTempScenarioDir(VALID_ASSESSMENT_YAML);
+    const dockerRunner: DockerRunner = {
+      checkDaemon: vi.fn().mockResolvedValue({ ok: true }),
+      buildImage: vi.fn().mockResolvedValue({ ok: true }),
+    };
+
+    const result = await runPack(
+      {
+        dir,
+        registry: DEFAULT_REGISTRY,
+        dryRun: false,
+        force: false,
+        build: true,
+      },
+      { dockerRunner },
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.built).toBe(true);
+    expect(dockerRunner.checkDaemon).toHaveBeenCalledOnce();
+    expect(dockerRunner.buildImage).toHaveBeenCalledWith(
+      path.resolve(dir),
+      "ghcr.io/rp-studio/orders-sqlite-race:express-1.2.0",
+    );
+  });
+
+  it("stops at stage: docker and skips buildImage when checkDaemon fails", async () => {
+    const dir = await makeTempScenarioDir(VALID_ASSESSMENT_YAML);
+    const dockerRunner: DockerRunner = {
+      checkDaemon: vi.fn().mockResolvedValue({
+        ok: false,
+        kind: "daemon-unavailable",
+        exitCode: 1,
+        message: "Docker daemon is not running.",
+      }),
+      buildImage: vi.fn(),
+    };
+
+    const result = await runPack(
+      {
+        dir,
+        registry: DEFAULT_REGISTRY,
+        dryRun: false,
+        force: false,
+        build: true,
+      },
+      { dockerRunner },
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.stage).toBe("docker");
+    if (result.stage !== "docker") return;
+    expect(result.failure.kind).toBe("daemon-unavailable");
+    expect(dockerRunner.buildImage).not.toHaveBeenCalled();
   });
 });

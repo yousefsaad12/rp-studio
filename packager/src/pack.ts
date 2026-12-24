@@ -1,4 +1,9 @@
 import type { StackProfile } from "@rp-studio/shared";
+import {
+  defaultDockerRunner,
+  type DockerFailure,
+  type DockerRunner,
+} from "./docker.js";
 import { loadManifest, type LoadManifestFailure } from "./manifest.js";
 import {
   stampTemplates,
@@ -12,6 +17,11 @@ export interface PackOptions {
   registry: string;
   dryRun: boolean;
   force: boolean;
+  build: boolean;
+}
+
+export interface RunPackDeps {
+  dockerRunner?: DockerRunner;
 }
 
 export interface RunPackSuccess {
@@ -20,6 +30,7 @@ export interface RunPackSuccess {
   profile: StackProfile;
   imageRef: string;
   dryRun: boolean;
+  built: boolean;
   writtenFiles: readonly StampedFilename[];
   existingFiles: readonly StampedFilename[];
 }
@@ -36,10 +47,23 @@ export interface RunPackStampFailure {
   failure: StampTemplatesFailure;
 }
 
-export type RunPackFailure = RunPackManifestFailure | RunPackStampFailure;
+export interface RunPackDockerFailure {
+  ok: false;
+  stage: "docker";
+  failure: DockerFailure;
+}
+
+export type RunPackFailure =
+  | RunPackManifestFailure
+  | RunPackStampFailure
+  | RunPackDockerFailure;
+
 export type RunPackResult = RunPackSuccess | RunPackFailure;
 
-export async function runPack(options: PackOptions): Promise<RunPackResult> {
+export async function runPack(
+  options: PackOptions,
+  deps: RunPackDeps = {},
+): Promise<RunPackResult> {
   const manifestResult = await loadManifest(options.dir);
   if (!manifestResult.ok) {
     return {
@@ -66,12 +90,49 @@ export async function runPack(options: PackOptions): Promise<RunPackResult> {
     };
   }
 
+  if (options.dryRun || !options.build) {
+    return {
+      ok: true,
+      dir: stampResult.dir,
+      profile: templates.profile,
+      imageRef: templates.imageRef,
+      dryRun: stampResult.dryRun,
+      built: false,
+      writtenFiles: stampResult.writtenFiles,
+      existingFiles: stampResult.existingFiles,
+    };
+  }
+
+  const docker = deps.dockerRunner ?? defaultDockerRunner;
+
+  const preflight = await docker.checkDaemon();
+  if (!preflight.ok) {
+    return {
+      ok: false,
+      stage: "docker",
+      failure: preflight,
+    };
+  }
+
+  const buildResult = await docker.buildImage(
+    stampResult.dir,
+    templates.imageRef,
+  );
+  if (!buildResult.ok) {
+    return {
+      ok: false,
+      stage: "docker",
+      failure: buildResult,
+    };
+  }
+
   return {
     ok: true,
     dir: stampResult.dir,
     profile: templates.profile,
     imageRef: templates.imageRef,
-    dryRun: stampResult.dryRun,
+    dryRun: false,
+    built: true,
     writtenFiles: stampResult.writtenFiles,
     existingFiles: stampResult.existingFiles,
   };

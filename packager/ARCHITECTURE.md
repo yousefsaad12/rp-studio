@@ -24,15 +24,15 @@ flowchart LR
   Core["Pure Template Registry\n(src/templates/ - Zero I/O)"]
   Stamper["Safe File Stamper (I/O)\n(src/stamper.ts)"]
   Shared["@rp-studio/shared\n(safeParseAssessmentYaml,\nderiveStackProfile, buildImageRef)"]
-  Docker["Step 4: Docker Runner (I/O)\n(spawn docker build)"]
+  Docker["Docker Runner (I/O)\n(src/docker.ts: spawn docker)"]
 
   CLI --> Pack
   Pack --> Manifest
   Pack --> Core
   Pack --> Stamper
+  Pack --> Docker
   Manifest --> Shared
   Core --> Shared
-  Pack -.-> Docker
 ```
 
 ---
@@ -52,8 +52,10 @@ packager/
     ├── cli.test.ts               # CLI smoke tests (flags, --help, @rp-studio/shared)
     ├── manifest.ts               # I/O: reads assessment.yaml, validates via @rp-studio/shared (Result pattern)
     ├── stamper.ts                # I/O: fail-closed file stamper (pre-check + dryRun + force/"wx" write)
-    ├── pack.ts                   # Use-Case Orchestrator: loadManifest -> generateTemplates -> stampTemplates
-    ├── pack.test.ts              # Temp-dir integration tests (valid, missing/invalid, --dry-run, --force)
+    ├── pack.ts                   # Use-Case Orchestrator: loadManifest -> generateTemplates -> stampTemplates -> dockerRunner
+    ├── pack.test.ts              # Temp-dir integration tests (valid, missing/invalid, --dry-run, --force, --no-build, docker)
+    ├── docker.ts                 # I/O: DockerRunner adapter (docker info preflight + live spawn docker build, shell: false)
+    ├── docker.test.ts            # Unit tests with injected CommandExecutor (arg arrays, ENOENT, daemon error, exit codes)
     └── templates/                # PURE CORE (zero fs / zero Docker)
         ├── types.ts              # GeneratedTemplates, ProfileTemplateStrategy, TemplateRegistry
         ├── dockerignore.ts       # BASE_DOCKERIGNORE_ENTRIES + buildDockerignore(extras)
@@ -76,7 +78,8 @@ packager/
 | **Single Source of Truth** | `deriveStackProfile()` & `buildImageRef()` from `@rp-studio/shared` | Guarantees `rp-studio-pack` and `rp-studio` always agree on stack profiles and image tags. |
 | **Result Pattern + Parse, Don't Validate** | `src/manifest.ts` (`LoadManifestResult`) | Turns missing/invalid `assessment.yaml` into typed `{ ok: false, kind, issues }` values instead of uncaught stack traces. |
 | **Fail-Closed Pre-Check + Atomic `wx`** | `src/stamper.ts` (`stampTemplates`) | Pre-checks all 3 files before writing any so conflicts never leave half-written folders; uses `"wx"` flag for OS-level overwrite safety unless `--force` is passed. |
-| **Facade / Use-Case Orchestrator** | `src/pack.ts` (`runPack`) | Chains `loadManifest` → `generateTemplates` → `stampTemplates` into a single typed `RunPackResult` discriminated union (`stage: "manifest" \| "stamp"`), keeping `cli.ts` a thin I/O shell. |
+| **Facade / Use-Case Orchestrator** | `src/pack.ts` (`runPack`) | Chains `loadManifest` → `generateTemplates` → `stampTemplates` → `dockerRunner` into a single typed `RunPackResult` (`stage: "manifest" \| "stamp" \| "docker"`), keeping `cli.ts` a thin I/O shell. |
+| **Adapter + Dependency Injection** | `src/docker.ts` (`createDockerRunner`, `CommandExecutor`) | Wraps `child_process.spawn("docker", args, { shell: false })` behind an injectable executor so unit tests verify exact arg arrays and error modes without needing Docker installed. |
 
 ---
 
@@ -92,7 +95,40 @@ packager/
 - [x] **Step 3 — Manifest Loader & Safe File Stamper (I/O Boundary)**
   - Built `src/manifest.ts` (`loadManifest`, `formatManifestError`), `src/stamper.ts` (`stampTemplates` with pre-check, `--dry-run`, `--force`, and `"wx"`), and `src/pack.ts` (`runPack` orchestrator).
   - Wired `runPack()` into `src/cli.ts` (`process.exitCode = 1` on failure) and verified with 7 real temp-dir Vitest integration tests (`19/19` total passing).
-- [ ] **Step 4 — Docker Build Runner (`spawn`, Preflight Check & `--no-build`)**
-  - Verify Docker daemon (`docker info`), stream `docker build -t <imageRef> <dir>` with `shell: false`, and respect `--no-build`.
+- [x] **Step 4 — Docker Build Runner (`spawn`, Preflight Check & `--no-build`)**
+  - Built `src/docker.ts` (`spawnCommand`, `createDockerRunner`, `defaultDockerRunner`) with `shell: false`, `docker info` preflight (`stdio: "ignore"`), and live-streaming `docker build -t <imageRef> <dir>` (`stdio: "inherit"`).
+  - Wired `stage: "docker"` + `--no-build` into `src/pack.ts` and `src/cli.ts`, with 5 runner unit tests + 3 orchestrator Docker tests (`27/27` total passing).
 - [ ] **Step 5 — End-to-End Docker Verification**
   - Run `rp-studio-pack pack` against a real Node/Express/Prisma/SQLite/React-Vite scenario, start with `docker compose up`, verify `/api/health` (`200`), `:5173` UI, and live hot-reload.
+
+---
+
+## 6. How to Use `rp-studio-pack` Directly
+
+From the repo root (`d:\rp-studio`):
+
+```powershell
+# 1. Build workspace packages (@rp-studio/shared -> @rp-studio/packager)
+pnpm -r build
+
+# 2. Show help and all flags
+node packager/dist/index.js pack --help
+# (or via pnpm workspace bin)
+pnpm --filter @rp-studio/packager exec rp-studio-pack pack --help
+
+# 3. Validate assessment.yaml & preview planned files/image ref (writes nothing, no Docker)
+node packager/dist/index.js pack ./scenarios/my-scenario --dry-run
+
+# 4. Stamp Dockerfile, .dockerignore, and docker-compose.yml only (skip docker build)
+node packager/dist/index.js pack ./scenarios/my-scenario --no-build
+
+# 5. Full pack: validate + stamp + docker build
+node packager/dist/index.js pack ./scenarios/my-scenario
+
+# 6. Re-stamp over existing Docker files and use a custom registry
+node packager/dist/index.js pack ./scenarios/my-scenario --force --registry ghcr.io/my-org
+
+# 7. Run the stamped scenario container locally with live hot-reload
+cd scenarios/my-scenario
+docker compose up
+```

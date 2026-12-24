@@ -32,6 +32,7 @@ async function defaultPackHandler(options: PackCommandOptions): Promise<void> {
     registry: options.registry,
     dryRun: options.dryRun,
     force: options.force,
+    build: options.build,
   });
 
   if (!result.ok) {
@@ -61,10 +62,10 @@ async function defaultPackHandler(options: PackCommandOptions): Promise<void> {
   console.log(`Validated manifest (${result.profile}) -> ${result.imageRef}`);
   console.log(`Stamped ${result.writtenFiles.join(", ")} in ${result.dir}`);
 
-  if (options.build) {
-    console.log(
-      "Note: Docker build runner is not wired yet (Step 4). Pass --no-build to silence this notice.",
-    );
+  if (result.built) {
+    console.log(`Built image ${result.imageRef}`);
+  } else {
+    console.log("Skipped docker build (--no-build).");
   }
 }
 
