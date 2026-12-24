@@ -46,6 +46,7 @@ packager/
     ├── index.ts                  # Thin Composition Root (#!/usr/bin/env node)
     ├── cli.ts                    # Commander program factory: createProgram()
     ├── cli.test.ts               # CLI smoke tests (flags, --help, @rp-studio/shared)
+    ├── manifest.ts               # I/O: reads assessment.yaml, validates via @rp-studio/shared (Result pattern)
     └── templates/                # PURE CORE (zero fs / zero Docker)
         ├── types.ts              # GeneratedTemplates, ProfileTemplateStrategy, TemplateRegistry
         ├── dockerignore.ts       # BASE_DOCKERIGNORE_ENTRIES + buildDockerignore(extras)
@@ -66,6 +67,7 @@ packager/
 | **Strategy Pattern (Typed Registry)** | `TEMPLATE_REGISTRY: Record<StackProfile, ProfileTemplateStrategy>` | Eliminates `if/else` spaghetti and gives **compile-time exhaustiveness** if a new `StackProfile` is added to `@rp-studio/shared`. |
 | **Composition over Inheritance** | `NODE_STRATEGY`, `NODE_RUNTIME_LINES`, `BASE_DOCKERIGNORE_ENTRIES` | `express`, `node-http`, and `nestjs` share one strategy; `.NET` and `Go` reuse the Node 22 copy lines and shared `.dockerignore` base. |
 | **Single Source of Truth** | `deriveStackProfile()` & `buildImageRef()` from `@rp-studio/shared` | Guarantees `rp-studio-pack` and `rp-studio` always agree on stack profiles and image tags. |
+| **Result Pattern + Parse, Don't Validate** | `src/manifest.ts` (`LoadManifestResult`) | Turns missing/invalid `assessment.yaml` into typed `{ ok: false, kind, issues }` values instead of uncaught stack traces. |
 
 ---
 
