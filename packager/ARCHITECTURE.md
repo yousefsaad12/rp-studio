@@ -44,6 +44,7 @@ packager/
 ├── package.json                  # Private workspace package, bin: rp-studio-pack
 ├── tsconfig.json                 # Strict NodeNext ESM (includes tests for IDE/tsc)
 ├── tsconfig.build.json           # Build config (excludes *.test.ts from dist/)
+├── README.md                     # Quick-start entrypoint (auto-rendered on GitHub)
 ├── SPEC.md                       # Requirements, stack matrix, and Mini-ADRs
 ├── ARCHITECTURE.md               # This file (structure + living build log)
 └── src/

@@ -88,7 +88,7 @@ rp-studio-pack pack [dir] [options]
 
 ---
 
-## 5. Step-by-Step Build Plan
+## 5. Step-by-Step Build Plan *(Completed — see [ARCHITECTURE.md](./ARCHITECTURE.md))*
 
 ### Step 1 — `@rp-studio/packager` Package Scaffold & Workspace Wiring
 - **Goal:** Add `packager` to `pnpm-workspace.yaml`, create `packager/` with `@rp-studio/shared` (`workspace:*`) and `commander`, configure strict ESM TypeScript (`NodeNext`), separate `createProgram()` from `index.ts`, and register the `pack` subcommand + flags.
