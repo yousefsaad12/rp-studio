@@ -17,7 +17,16 @@
 | **Multi-Stack Templates** | Per-profile template registry (**Strategy pattern**) keyed by `StackProfile` (`express`, `nestjs`, `node-http`, `dotnet`, `go`) | Small template files per profile instead of one mega-Dockerfile. |
 | **Live Local Editing** | Host bind mount (`.:/app`) + anonymous dependency volume (`/app/node_modules`, etc.) + polling watch env vars + `init: true` | Candidates cannot install arbitrary new packages on the host without recreating the container (fits 60-min assessments). |
 | **Container Topology (M1)** | Single dev container (`app`) running backend (`:3001`) + React/Vite (`:5173`) with `init: true` (tini signal handling) | Combined container logs; revisit if Go/.NET frontend isolation is needed later. |
+| **External Access (No Nginx in M1)** | Direct Docker port mapping (`3001:3001`, `5173:5173`) + `0.0.0.0` binding instead of an Nginx reverse proxy | Two `localhost` ports (`:5173` UI, `:3001` API) instead of a single `:80` URL, in exchange for zero extra process supervision and out-of-the-box Vite HMR WebSockets. Revisit for production hosting or reverse-proxy scenarios. |
+| **Base Image Family (`glibc` vs. `musl`)** | Debian `bookworm` (`node:22-bookworm-slim`, `golang:1.23-bookworm`, `dotnet/sdk:8.0`) instead of `alpine` | ~60–100 MB larger base image, in exchange for prebuilt native binaries (`better-sqlite3`, Prisma engines) working reliably without `musl` / C++ build failures. |
 | **Artifact Model (M1)** | Docker image is the single artifact — `.dockerignore` ensures clean starter files are baked into `/app` so Block 4 (`pull`) can extract them via `docker create` + `docker cp` | Defers separate `starter.tar.gz` CDN bundles until Milestone 2. |
+| **Execution Runtime (M1 vs. Codespaces)** | Local Docker Desktop + OCI image first; keep BYO-Cloud (`devcontainer.json` + GitHub Codespaces) as a future zero-install add-on | Candidates need Docker locally in M1, in exchange for avoiding GitHub account/quota limits, billing surprises, and keeping full control over local workflow. |
+| **Node 22 in `.NET` & `Go` Images** | `COPY --from=node:22-bookworm-slim` (copy `node` binary + `node_modules`, symlink `npm`/`npx`) instead of `curl \| bash` | 4 extra Dockerfile lines in exchange for deterministic builds with zero external script supply-chain risk and no collision with `/usr/local/go`. |
+| **`docker-compose.yml` Serialization** | Structured JS object serialized via `yaml` (`stringify` with `lineWidth: 0`, `LF` normalized) instead of hand-concatenated YAML lines | One lightweight runtime dependency (`yaml`), in exchange for guaranteed valid YAML escaping and indentation. |
+| **Fail-Closed File Stamping** | Pre-check all 3 target files via `access()` before writing any + OS-level `flag: force ? "w" : "wx"` in `src/stamper.ts` | Two short loops instead of one, in exchange for all-or-nothing conflict handling (zero half-written folders) and TOCTOU race protection. |
+| **Orchestrator & Result Pattern** | Dedicated `src/pack.ts` (`runPack`) returning a typed `RunPackResult` (`stage: "manifest" \| "stamp" \| "docker"`) instead of throwing raw `Error`s inside `cli.ts`; tested with real `fs.mkdtemp` temp dirs | One extra nesting level (`result.failure`) and ~50-line file, in exchange for exhaustive error handling, zero `fs` mocks, and clean stage separation. |
+| **Docker Process Execution** | `child_process.spawn("docker", args, { shell: false })` wrapped in `createDockerRunner(exec)` (`docker info` with `stdio: "ignore"`, `docker build` with `stdio: "inherit"`) | No shell shortcuts or raw command strings, in exchange for zero command-injection risk, live BuildKit streaming, and fast unit tests via injected `CommandExecutor`. |
+| **Image Size & Candidate Layer Caching (M1)** | Keep official base images (`node:22-bookworm-slim`, etc.) with `rm -rf /root/.npm` in the same `RUN` layer (~195 MB compressed first pull); defer any custom shared `base-node` image until multi-scenario duplication is measured | Layer reuse happens **locally on each candidate's machine** (not across different candidates/machines): shared base layers (~80 MB) are reused across same-stack scenarios on the same machine, while scenario-specific layers (~115 MB) are downloaded per scenario. |
 
 ---
 
@@ -73,12 +82,13 @@ rp-studio-pack pack [dir] [options]
 1. **Stale `shared/dist/`:** `@rp-studio/packager` imports `@rp-studio/shared` via `dist/`. Always build workspace dependencies in order (`pnpm -r build`).
 2. **Untestable CLI Entrypoint:** Calling `program.parse()` at module top-level breaks Vitest imports. Separate `createProgram()` (testable) from `index.ts` (thin entrypoint with `#!/usr/bin/env node`).
 3. **Command Injection in Docker Calls:** Never pass user-supplied paths or `--registry` strings into `exec("docker build ...")` with shell interpolation. Use `child_process.spawn("docker", [...args])` with an explicit argument array (`shell: false`).
-4. **Windows `CRLF` & `inotify` Drops:** Keep generated files `LF`-normalized (`\n`) and enable polling env vars so Docker Desktop (WSL2) reliably detects local saves.
+4. **Windows `CRLF` & `inotify` Drops:** Keep generated files `LF`-normalized (`\n`) and enable polling env vars so Docker Desktop (WSL2) reliably detects local saves. Note that Node's built-in `node --watch` uses Linux `inotify` and ignores `CHOKIDAR_USEPOLLING=true`, so scenario `scripts/dev.mjs` needs a polling watcher fallback when `CHOKIDAR_USEPOLLING=true`.
 5. **Accidental Overwrite:** Never silently clobber a hand-edited `Dockerfile` or `docker-compose.yml` — fail closed unless `--force` is passed.
+6. **Prisma `postinstall` During `docker build`:** Scenarios with `"postinstall": "prisma generate"` fail during `npm ci` if `prisma/schema.prisma`, `prisma.config.*`, or `ENV DATABASE_URL` are missing. Copy `prisma/` + `prisma.config*` and set `ENV DATABASE_URL="file:./data/dev.db"` *before* `RUN npm ci`.
 
 ---
 
-## 5. Step-by-Step Build Plan
+## 5. Step-by-Step Build Plan *(Completed — see [ARCHITECTURE.md](./ARCHITECTURE.md))*
 
 ### Step 1 — `@rp-studio/packager` Package Scaffold & Workspace Wiring
 - **Goal:** Add `packager` to `pnpm-workspace.yaml`, create `packager/` with `@rp-studio/shared` (`workspace:*`) and `commander`, configure strict ESM TypeScript (`NodeNext`), separate `createProgram()` from `index.ts`, and register the `pack` subcommand + flags.
