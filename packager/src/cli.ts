@@ -11,6 +11,7 @@ export interface PackCommandOptions {
   dryRun: boolean;
   force: boolean;
   build: boolean;
+  push: boolean;
 }
 
 export type PackHandler = (options: PackCommandOptions) => void | Promise<void>;
@@ -24,6 +25,7 @@ interface RawPackFlags {
   dryRun: boolean;
   force: boolean;
   build: boolean;
+  push: boolean;
 }
 
 async function defaultPackHandler(options: PackCommandOptions): Promise<void> {
@@ -33,6 +35,7 @@ async function defaultPackHandler(options: PackCommandOptions): Promise<void> {
     dryRun: options.dryRun,
     force: options.force,
     build: options.build,
+    push: options.push,
   });
 
   if (!result.ok) {
@@ -56,6 +59,9 @@ async function defaultPackHandler(options: PackCommandOptions): Promise<void> {
         `[dry-run] Already existing: ${result.existingFiles.join(", ")} (re-run with --force to overwrite)`,
       );
     }
+    if (options.push) {
+      console.log(`[dry-run] Would push: ${result.imageRef}`);
+    }
     return;
   }
 
@@ -66,6 +72,10 @@ async function defaultPackHandler(options: PackCommandOptions): Promise<void> {
     console.log(`Built image ${result.imageRef}`);
   } else {
     console.log("Skipped docker build (--no-build).");
+  }
+
+  if (result.pushed) {
+    console.log(`Pushed image ${result.imageRef}`);
   }
 }
 
@@ -110,6 +120,11 @@ export function createProgram(options: CreateProgramOptions = {}): Command {
       "--no-build",
       "Stamp the Docker files only and skip docker build",
     )
+    .option(
+      "--push",
+      "Push the built Docker image to the target registry",
+      false,
+    )
     .action(async (dir: string, flags: RawPackFlags) => {
       await onPack({
         dir,
@@ -117,6 +132,7 @@ export function createProgram(options: CreateProgramOptions = {}): Command {
         dryRun: flags.dryRun,
         force: flags.force,
         build: flags.build,
+        push: flags.push,
       });
     });
 

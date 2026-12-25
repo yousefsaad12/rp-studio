@@ -74,4 +74,33 @@ describe("createDockerRunner", () => {
     expect(result.exitCode).toBe(2);
     expect(result.message).toContain("exit code 2");
   });
+
+  it("passes exact arg array to `docker push` with stdio: inherit", async () => {
+    const exec = vi.fn<CommandExecutor>().mockResolvedValue({ exitCode: 0 });
+    const docker = createDockerRunner(exec);
+    const imageRef = "ghcr.io/yousefsaad12/orders:express-1.0.0";
+
+    const result = await docker.pushImage(imageRef);
+
+    expect(result).toEqual({ ok: true });
+    expect(exec).toHaveBeenCalledOnce();
+    expect(exec).toHaveBeenCalledWith("docker", ["push", imageRef], {
+      stdio: "inherit",
+    });
+  });
+
+  it("returns push-failed with docker login hint when `docker push` fails", async () => {
+    const exec = vi.fn<CommandExecutor>().mockResolvedValue({ exitCode: 1 });
+    const docker = createDockerRunner(exec);
+
+    const result = await docker.pushImage(
+      "ghcr.io/yousefsaad12/orders:express-1.0.0",
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.kind).toBe("push-failed");
+    expect(result.exitCode).toBe(1);
+    expect(result.message).toContain("docker login");
+  });
 });

@@ -18,6 +18,7 @@ export interface PackOptions {
   dryRun: boolean;
   force: boolean;
   build: boolean;
+  push: boolean;
 }
 
 export interface RunPackDeps {
@@ -31,6 +32,7 @@ export interface RunPackSuccess {
   imageRef: string;
   dryRun: boolean;
   built: boolean;
+  pushed: boolean;
   writtenFiles: readonly StampedFilename[];
   existingFiles: readonly StampedFilename[];
 }
@@ -90,7 +92,7 @@ export async function runPack(
     };
   }
 
-  if (options.dryRun || !options.build) {
+  if (options.dryRun || (!options.build && !options.push)) {
     return {
       ok: true,
       dir: stampResult.dir,
@@ -98,6 +100,7 @@ export async function runPack(
       imageRef: templates.imageRef,
       dryRun: stampResult.dryRun,
       built: false,
+      pushed: false,
       writtenFiles: stampResult.writtenFiles,
       existingFiles: stampResult.existingFiles,
     };
@@ -114,16 +117,33 @@ export async function runPack(
     };
   }
 
-  const buildResult = await docker.buildImage(
-    stampResult.dir,
-    templates.imageRef,
-  );
-  if (!buildResult.ok) {
-    return {
-      ok: false,
-      stage: "docker",
-      failure: buildResult,
-    };
+  let built = false;
+  if (options.build) {
+    const buildResult = await docker.buildImage(
+      stampResult.dir,
+      templates.imageRef,
+    );
+    if (!buildResult.ok) {
+      return {
+        ok: false,
+        stage: "docker",
+        failure: buildResult,
+      };
+    }
+    built = true;
+  }
+
+  let pushed = false;
+  if (options.push) {
+    const pushResult = await docker.pushImage(templates.imageRef);
+    if (!pushResult.ok) {
+      return {
+        ok: false,
+        stage: "docker",
+        failure: pushResult,
+      };
+    }
+    pushed = true;
   }
 
   return {
@@ -132,7 +152,8 @@ export async function runPack(
     profile: templates.profile,
     imageRef: templates.imageRef,
     dryRun: false,
-    built: true,
+    built,
+    pushed,
     writtenFiles: stampResult.writtenFiles,
     existingFiles: stampResult.existingFiles,
   };

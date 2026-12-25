@@ -63,6 +63,7 @@ describe("runPack integration (temp directories)", () => {
       dryRun: false,
       force: false,
       build: false,
+      push: false,
     });
 
     expect(result.ok).toBe(true);
@@ -96,6 +97,7 @@ describe("runPack integration (temp directories)", () => {
       dryRun: false,
       force: false,
       build: false,
+      push: false,
     });
 
     expect(result.ok).toBe(false);
@@ -124,6 +126,7 @@ describe("runPack integration (temp directories)", () => {
       dryRun: false,
       force: false,
       build: false,
+      push: false,
     });
 
     expect(result.ok).toBe(false);
@@ -150,6 +153,7 @@ describe("runPack integration (temp directories)", () => {
       dryRun: true,
       force: false,
       build: true,
+      push: false,
     });
 
     expect(result.ok).toBe(true);
@@ -178,6 +182,7 @@ describe("runPack integration (temp directories)", () => {
       dryRun: true,
       force: false,
       build: true,
+      push: false,
     });
 
     expect(result.ok).toBe(true);
@@ -206,6 +211,7 @@ describe("runPack integration (temp directories)", () => {
       dryRun: false,
       force: false,
       build: false,
+      push: false,
     });
 
     expect(result.ok).toBe(false);
@@ -235,6 +241,7 @@ describe("runPack integration (temp directories)", () => {
       dryRun: false,
       force: true,
       build: false,
+      push: false,
     });
 
     expect(result.ok).toBe(true);
@@ -254,6 +261,7 @@ describe("runPack integration (temp directories)", () => {
     const dockerRunner: DockerRunner = {
       checkDaemon: vi.fn(),
       buildImage: vi.fn(),
+      pushImage: vi.fn(),
     };
 
     const result = await runPack(
@@ -263,6 +271,7 @@ describe("runPack integration (temp directories)", () => {
         dryRun: false,
         force: false,
         build: false,
+        push: false,
       },
       { dockerRunner },
     );
@@ -270,8 +279,10 @@ describe("runPack integration (temp directories)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.built).toBe(false);
+    expect(result.pushed).toBe(false);
     expect(dockerRunner.checkDaemon).not.toHaveBeenCalled();
     expect(dockerRunner.buildImage).not.toHaveBeenCalled();
+    expect(dockerRunner.pushImage).not.toHaveBeenCalled();
   });
 
   it("runs checkDaemon then buildImage when build is true", async () => {
@@ -279,6 +290,7 @@ describe("runPack integration (temp directories)", () => {
     const dockerRunner: DockerRunner = {
       checkDaemon: vi.fn().mockResolvedValue({ ok: true }),
       buildImage: vi.fn().mockResolvedValue({ ok: true }),
+      pushImage: vi.fn(),
     };
 
     const result = await runPack(
@@ -288,6 +300,7 @@ describe("runPack integration (temp directories)", () => {
         dryRun: false,
         force: false,
         build: true,
+        push: false,
       },
       { dockerRunner },
     );
@@ -295,14 +308,45 @@ describe("runPack integration (temp directories)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.built).toBe(true);
+    expect(result.pushed).toBe(false);
     expect(dockerRunner.checkDaemon).toHaveBeenCalledOnce();
     expect(dockerRunner.buildImage).toHaveBeenCalledWith(
       path.resolve(dir),
       "ghcr.io/rp-studio/orders-sqlite-race:express-1.2.0",
     );
+    expect(dockerRunner.pushImage).not.toHaveBeenCalled();
   });
 
-  it("stops at stage: docker and skips buildImage when checkDaemon fails", async () => {
+  it("runs checkDaemon, buildImage, and pushImage when push is true", async () => {
+    const dir = await makeTempScenarioDir(VALID_ASSESSMENT_YAML);
+    const dockerRunner: DockerRunner = {
+      checkDaemon: vi.fn().mockResolvedValue({ ok: true }),
+      buildImage: vi.fn().mockResolvedValue({ ok: true }),
+      pushImage: vi.fn().mockResolvedValue({ ok: true }),
+    };
+
+    const result = await runPack(
+      {
+        dir,
+        registry: DEFAULT_REGISTRY,
+        dryRun: false,
+        force: false,
+        build: true,
+        push: true,
+      },
+      { dockerRunner },
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.built).toBe(true);
+    expect(result.pushed).toBe(true);
+    expect(dockerRunner.pushImage).toHaveBeenCalledWith(
+      "ghcr.io/rp-studio/orders-sqlite-race:express-1.2.0",
+    );
+  });
+
+  it("stops at stage: docker and skips buildImage and pushImage when checkDaemon fails", async () => {
     const dir = await makeTempScenarioDir(VALID_ASSESSMENT_YAML);
     const dockerRunner: DockerRunner = {
       checkDaemon: vi.fn().mockResolvedValue({
@@ -312,6 +356,7 @@ describe("runPack integration (temp directories)", () => {
         message: "Docker daemon is not running.",
       }),
       buildImage: vi.fn(),
+      pushImage: vi.fn(),
     };
 
     const result = await runPack(
@@ -321,6 +366,7 @@ describe("runPack integration (temp directories)", () => {
         dryRun: false,
         force: false,
         build: true,
+        push: true,
       },
       { dockerRunner },
     );
@@ -331,5 +377,6 @@ describe("runPack integration (temp directories)", () => {
     if (result.stage !== "docker") return;
     expect(result.failure.kind).toBe("daemon-unavailable");
     expect(dockerRunner.buildImage).not.toHaveBeenCalled();
+    expect(dockerRunner.pushImage).not.toHaveBeenCalled();
   });
 });

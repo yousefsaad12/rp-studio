@@ -129,8 +129,8 @@ node packager/dist/index.js pack ./scenarios/my-scenario --no-build
 # 5. Full pack: validate + stamp + docker build
 node packager/dist/index.js pack ./scenarios/my-scenario
 
-# 6. Re-stamp over existing Docker files and use a custom registry
-node packager/dist/index.js pack ./scenarios/my-scenario --force --registry ghcr.io/my-org
+# 6. Re-stamp over existing Docker files, use a custom registry, and push to GHCR
+node packager/dist/index.js pack ./scenarios/my-scenario --force --registry ghcr.io/my-org --push
 
 # 7. Run the stamped scenario container locally with live hot-reload
 cd scenarios/my-scenario

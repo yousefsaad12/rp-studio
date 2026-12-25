@@ -17,6 +17,7 @@ describe("rp-studio-pack CLI", () => {
       dryRun: false,
       force: false,
       build: true,
+      push: false,
     });
   });
 
@@ -35,6 +36,7 @@ describe("rp-studio-pack CLI", () => {
       "--dry-run",
       "--force",
       "--no-build",
+      "--push",
     ]);
 
     expect(onPack).toHaveBeenCalledOnce();
@@ -44,6 +46,7 @@ describe("rp-studio-pack CLI", () => {
       dryRun: true,
       force: true,
       build: false,
+      push: true,
     });
   });
 
@@ -69,6 +72,7 @@ describe("rp-studio-pack CLI", () => {
     expect(stdout).toContain("--dry-run");
     expect(stdout).toContain("--force");
     expect(stdout).toContain("--no-build");
+    expect(stdout).toContain("--push");
   });
 
   it("resolves @rp-studio/shared workspace package at runtime", () => {

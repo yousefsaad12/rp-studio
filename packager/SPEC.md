@@ -43,6 +43,7 @@ rp-studio-pack pack [dir] [options]
 | `--dry-run` | `false` | Validate manifest and print what would be stamped + the computed image ref without writing files or running Docker |
 | `--force` | `false` | Overwrite existing `Dockerfile`, `.dockerignore`, or `docker-compose.yml` (fail-closed if omitted and any target file already exists) |
 | `--no-build` | `false` | Stamp the Docker files only and skip `docker build` |
+| `--push` | `false` | Push the built Docker image to the target registry via `docker push` |
 
 ### Exit Codes
 - `0` — Manifest valid, files stamped (or dry-run printed), and `docker build` succeeded (unless `--no-build` or `--dry-run`).

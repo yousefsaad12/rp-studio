@@ -3,7 +3,8 @@ import { spawn } from "node:child_process";
 export type DockerFailureKind =
   | "docker-not-installed"
   | "daemon-unavailable"
-  | "build-failed";
+  | "build-failed"
+  | "push-failed";
 
 export interface DockerSuccess {
   ok: true;
@@ -21,6 +22,7 @@ export type DockerResult = DockerSuccess | DockerFailure;
 export interface DockerRunner {
   checkDaemon(): Promise<DockerResult>;
   buildImage(dir: string, imageRef: string): Promise<DockerResult>;
+  pushImage(imageRef: string): Promise<DockerResult>;
 }
 
 export interface CommandExecOptions {
@@ -130,6 +132,36 @@ export function createDockerRunner(
           kind: "build-failed",
           exitCode: res.exitCode ?? undefined,
           message: `docker build failed for ${imageRef} (${codeLabel}).`,
+        };
+      }
+
+      return { ok: true };
+    },
+
+    async pushImage(imageRef: string): Promise<DockerResult> {
+      const res = await exec("docker", ["push", imageRef], {
+        stdio: "inherit",
+      });
+
+      if (res.errorCode === "ENOENT") {
+        return {
+          ok: false,
+          kind: "docker-not-installed",
+          message:
+            "Docker CLI was not found on PATH. Install Docker Desktop to push images.",
+        };
+      }
+
+      if (res.errorMessage || res.exitCode !== 0) {
+        const codeLabel =
+          res.exitCode !== null
+            ? `exit code ${res.exitCode}`
+            : (res.errorMessage ?? "unknown error");
+        return {
+          ok: false,
+          kind: "push-failed",
+          exitCode: res.exitCode ?? undefined,
+          message: `docker push failed for ${imageRef} (${codeLabel}). Make sure you are logged in (e.g. docker login ghcr.io).`,
         };
       }
 
