@@ -81,8 +81,9 @@ rp-studio-pack pack [dir] [options]
 1. **Stale `shared/dist/`:** `@rp-studio/packager` imports `@rp-studio/shared` via `dist/`. Always build workspace dependencies in order (`pnpm -r build`).
 2. **Untestable CLI Entrypoint:** Calling `program.parse()` at module top-level breaks Vitest imports. Separate `createProgram()` (testable) from `index.ts` (thin entrypoint with `#!/usr/bin/env node`).
 3. **Command Injection in Docker Calls:** Never pass user-supplied paths or `--registry` strings into `exec("docker build ...")` with shell interpolation. Use `child_process.spawn("docker", [...args])` with an explicit argument array (`shell: false`).
-4. **Windows `CRLF` & `inotify` Drops:** Keep generated files `LF`-normalized (`\n`) and enable polling env vars so Docker Desktop (WSL2) reliably detects local saves.
+4. **Windows `CRLF` & `inotify` Drops:** Keep generated files `LF`-normalized (`\n`) and enable polling env vars so Docker Desktop (WSL2) reliably detects local saves. Note that Node's built-in `node --watch` uses Linux `inotify` and ignores `CHOKIDAR_USEPOLLING=true`, so scenario `scripts/dev.mjs` needs a polling watcher fallback when `CHOKIDAR_USEPOLLING=true`.
 5. **Accidental Overwrite:** Never silently clobber a hand-edited `Dockerfile` or `docker-compose.yml` — fail closed unless `--force` is passed.
+6. **Prisma `postinstall` During `docker build`:** Scenarios with `"postinstall": "prisma generate"` fail during `npm ci` if `prisma/schema.prisma`, `prisma.config.*`, or `ENV DATABASE_URL` are missing. Copy `prisma/` + `prisma.config*` and set `ENV DATABASE_URL="file:./data/dev.db"` *before* `RUN npm ci`.
 
 ---
 

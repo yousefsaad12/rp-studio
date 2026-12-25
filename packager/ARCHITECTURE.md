@@ -98,8 +98,11 @@ packager/
 - [x] **Step 4 — Docker Build Runner (`spawn`, Preflight Check & `--no-build`)**
   - Built `src/docker.ts` (`spawnCommand`, `createDockerRunner`, `defaultDockerRunner`) with `shell: false`, `docker info` preflight (`stdio: "ignore"`), and live-streaming `docker build -t <imageRef> <dir>` (`stdio: "inherit"`).
   - Wired `stage: "docker"` + `--no-build` into `src/pack.ts` and `src/cli.ts`, with 5 runner unit tests + 3 orchestrator Docker tests (`27/27` total passing).
-- [ ] **Step 5 — End-to-End Docker Verification**
-  - Run `rp-studio-pack pack` against a real Node/Express/Prisma/SQLite/React-Vite scenario, start with `docker compose up`, verify `/api/health` (`200`), `:5173` UI, and live hot-reload.
+- [x] **Step 5 — End-to-End Docker Verification**
+  - Verified live against full calibrated scenario `scenarios/clinic-appointment-hardening` (`express` + Prisma 7 + SQLite + React/Vite):
+    - `node packager/dist/index.js pack scenarios/clinic-appointment-hardening` built `ghcr.io/rp-studio/clinic-appointment-hardening:express-1.0.0` (exit `0`).
+    - Caught & fixed 2 real-world Prisma Dockerfile issues (`COPY prisma.config*` + `COPY prisma ./prisma` and `ENV DATABASE_URL="file:./data/dev.db"` before `npm ci` for `postinstall: prisma generate`) + added regression assertions (`27/27` tests passing).
+    - `docker compose up` verified `GET /api/health` → `200 {"status":"ok"}`, React/Vite UI on `:5173` → `200`, and live host file-edit hot-reload → `200 {"status":"ok","hotReload":true}` without rebuilding.
 
 ---
 

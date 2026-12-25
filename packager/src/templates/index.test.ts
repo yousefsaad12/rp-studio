@@ -202,11 +202,21 @@ describe("generateTemplates", () => {
 
       // Dockerfile assertions
       expect(result.dockerfile).toContain(expectedBaseImage);
+      expect(result.dockerfile).toContain("rm -rf /root/.npm");
       expect(result.dockerfile).toContain("ENV HOST=0.0.0.0");
       expect(result.dockerfile).toContain("EXPOSE 3001 5173");
       expect(result.dockerfile).toContain('CMD ["sh", "-c", "npm run dev"]');
       for (const snippet of expectedDockerfileSnippets) {
         expect(result.dockerfile).toContain(snippet);
+      }
+      if (stack.orm === "prisma") {
+        expect(result.dockerfile).toContain(
+          'ENV DATABASE_URL="file:./data/dev.db"',
+        );
+        expect(result.dockerfile).toContain("COPY prisma ./prisma");
+        expect(result.dockerfile.indexOf("COPY prisma ./prisma")).toBeLessThan(
+          result.dockerfile.indexOf("npm ci"),
+        );
       }
 
       // .dockerignore assertions

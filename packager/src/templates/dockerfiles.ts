@@ -9,10 +9,22 @@ const NODE_RUNTIME_LINES: readonly string[] = [
 
 const NPM_INSTALL_LINES: readonly string[] = [
   "COPY package*.json ./",
-  "RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi",
+  "RUN (if [ -f package-lock.json ]; then npm ci; else npm install; fi) && rm -rf /root/.npm",
 ];
 
 export function buildNodeDockerfile(manifest: AssessmentManifest): string {
+  const isPrisma = manifest.stack.orm === "prisma";
+  const installLines: readonly string[] = isPrisma
+    ? [
+        'ENV DATABASE_URL="file:./data/dev.db"',
+        "COPY package*.json prisma.config* ./",
+        "COPY prisma ./prisma",
+        "RUN (if [ -f package-lock.json ]; then npm ci; else npm install; fi) \\",
+        "  && if [ -f prisma/schema.prisma ]; then npx prisma generate; fi \\",
+        "  && rm -rf /root/.npm",
+      ]
+    : NPM_INSTALL_LINES;
+
   const lines: string[] = [
     "FROM node:22-bookworm-slim",
     "",
@@ -22,16 +34,10 @@ export function buildNodeDockerfile(manifest: AssessmentManifest): string {
     "  && apt-get install -y --no-install-recommends curl ca-certificates openssl \\",
     "  && rm -rf /var/lib/apt/lists/*",
     "",
-    ...NPM_INSTALL_LINES,
+    ...installLines,
     "",
     "COPY . .",
   ];
-
-  if (manifest.stack.orm === "prisma") {
-    lines.push(
-      "RUN if [ -f prisma/schema.prisma ]; then npx prisma generate; fi",
-    );
-  }
 
   lines.push(
     "",
