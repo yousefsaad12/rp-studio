@@ -19,6 +19,9 @@ scenarios/*/data/*.sqlite-wal
 # Ephemeral attempt timers
 scenarios/*/.grader/.attempt.json
 
+# Local generated scenarios (packaged & distributed as Docker images)
+scenarios/
+
 # Local agent skills & authoring pipeline
 .agents/
 AGENTS.md
