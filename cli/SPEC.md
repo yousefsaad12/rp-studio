@@ -14,7 +14,8 @@
 | **Pure `@rp-studio/shared` Boundary** | Keep `src/manifest.ts` filesystem I/O inside `cli/` instead of moving `node:fs/promises` into `@rp-studio/shared` | ~50 lines of `readFile` + `ENOENT` handling repeated from `packager/`, in exchange for keeping `@rp-studio/shared` 100% browser-safe for future `web/`. |
 | **Machine-Readable Output** | `rp-studio info [dir]` prints a clean human summary by default, plus optional `--json` flag | ~5 extra lines in `commands/info.ts`, in exchange for scriptable/testable JSON output. |
 | **Safe Testable Exit Handling** | Separate `src/index.ts` (executable entrypoint) from `createProgram()` (`src/cli.ts`) and set `process.exitCode = 1` instead of calling `process.exit(1)` | Slightly more boilerplate than top-level `program.parse()`, in exchange for fast, isolated Vitest tests that never kill the test worker. |
-| **Public npm Hygiene** | Omit `"private": true`, set `"files": ["dist"]`, `"bin": { "rp-studio": "./dist/index.js" }`, and exclude `*.test.ts` via `tsconfig.build.json` | Requires disciplined build config from Day 1, in exchange for clean `npx rp-studio` publishing in Block 8. |
+| **Public npm Hygiene & Safe Bin Alias** | Omit `"private": true`, set `"files": ["dist"]`, `"bin": { "rps": "./dist/index.js", "rp-studio": "./dist/index.js" }`, and exclude `*.test.ts` via `tsconfig.build.json` | Requires disciplined build config from Day 1, in exchange for short `rps` ergonomics + unambiguous `rp-studio` fallback. We intentionally avoided `rp` because Windows PowerShell has a built-in `rp -> Remove-ItemProperty` alias that shadows external binaries. |
+| **Runtime Version & Built-in Defaults** | Read CLI version from `../package.json` via `import.meta.url` (avoiding `TS6059` under `rootDir: "src"`), and keep public defaults (`DEFAULT_REGISTRY`, `MANIFEST_FILENAME`) as constants instead of `.env` | Assumes `src/cli.ts` and `dist/cli.js` stay 1 level below `package.json`, in exchange for zero version drift, zero-config CLI UX, and no `.env` collision with scenario apps in `cwd`. |
 
 ---
 
@@ -47,8 +48,8 @@ rp-studio info [dir] [options]
 
 ---
 
-## 4. Block 3 Step-by-Step Build Plan
+## 4. Block 3 Step-by-Step Build Plan (Completed)
 
-1. **Step 1 — Package Scaffold & `createProgram()`:** `cli/package.json`, `tsconfig.json`, `tsconfig.build.json`, `pnpm install`, `src/index.ts`, `src/cli.ts`, and CLI smoke tests (`src/cli.test.ts`).
-2. **Step 2 — Manifest Loader & `info` Command:** `src/manifest.ts` (Result pattern) + `src/commands/info.ts` (`runInfo`, `formatScenarioInfo`, `registerInfoCommand`) wired into `src/cli.ts`.
-3. **Step 3 — Integration Tests, Live Verification & Docs:** Temp-dir Vitest tests (`src/commands/info.test.ts`), live run on `scenarios/clinic-appointment-hardening`, `cli/README.md`, and `cli/ARCHITECTURE.md`.
+- [x] **Step 1 — Package Scaffold & `createProgram()`:** `cli/package.json`, `tsconfig.json`, `tsconfig.build.json`, `pnpm install`, `src/index.ts`, `src/cli.ts`, and CLI smoke tests (`src/cli.test.ts`).
+- [x] **Step 2 — Manifest Loader & `info` Command:** `src/manifest.ts` (Result pattern) + `src/commands/info.ts` (`runInfo`, `formatScenarioInfo`, `registerInfoCommand`) wired into `src/cli.ts`.
+- [x] **Step 3 — Integration Tests, Live Verification & Docs:** Temp-dir Vitest tests (`src/commands/info.test.ts`), live run on `scenarios/clinic-appointment-hardening`, `cli/README.md`, and `cli/ARCHITECTURE.md`.

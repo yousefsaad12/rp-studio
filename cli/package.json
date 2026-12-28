@@ -3,9 +3,12 @@
   "version": "0.1.0",
   "description": "Candidate CLI for pulling, running, and grading RP Studio engineering assessments",
   "type": "module",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "bin": {
-    "rp-studio": "./dist/index.js"
+    "rp-studio": "./dist/index.js",
+    "rps": "./dist/index.js"
   },
   "dependencies": {
     "@rp-studio/shared": "workspace:*",
