@@ -1,13 +1,15 @@
 import { spawn } from "node:child_process";
+import { getErrnoCode, toErrorMessage } from "../utils.js";
 import {
   formatExitDetail,
   summarizeStderr,
   validateImageRefArg,
 } from "./errors.js";
 import {
-  getErrnoCode,
-  MAX_CAPTURED_STDERR_BYTES,
+  createStderrCollector,
+  killChildWithGrace,
   resolveExecutable,
+  type CommandExecResult,
 } from "./exec.js";
 import {
   extractTarStream,
@@ -24,7 +26,6 @@ export type {
 } from "./tar.js";
 
 export const DEFAULT_EXTRACT_TIMEOUT_MS = 60_000;
-const SIGKILL_GRACE_MS = 2_000;
 
 export const WORKSPACE_EXTRACT_EXCLUDES: readonly string[] = [
   "node_modules",
@@ -44,14 +45,8 @@ export interface ExtractProcessOptions extends ExtractLimits {
   timeoutMs?: number;
 }
 
-interface ProcessOutcome {
-  exitCode: number | null;
-  signal: NodeJS.Signals | null;
-  stderr: string;
-  timedOut: boolean;
-  errorCode?: string;
-  errorMessage?: string;
-}
+const DOCKER_MISSING_MESSAGE =
+  "Docker CLI was not found on PATH. Install Docker Desktop (or Docker Engine) and try again.";
 
 export function buildDockerExtractArgs(imageRef: string): string[] {
   return [
@@ -72,121 +67,10 @@ export function buildDockerExtractArgs(imageRef: string): string[] {
   ];
 }
 
-export async function extractFromChildProcess(
-  command: string,
-  args: readonly string[],
-  targetDir: string,
-  options: ExtractProcessOptions = {},
-): Promise<ExtractWorkspaceResult> {
-  const executable = resolveExecutable(command);
-  if (executable === null) {
-    return {
-      ok: false,
-      kind: "docker-not-installed",
-      message:
-        "Docker CLI was not found on PATH. Install Docker Desktop (or Docker Engine) and try again.",
-    };
-  }
-
-  const timeoutMs = options.timeoutMs ?? DEFAULT_EXTRACT_TIMEOUT_MS;
-  const child = spawn(executable, [...args], {
-    shell: false,
-    stdio: ["ignore", "pipe", "pipe"],
-    windowsHide: true,
-  });
-
-  let timedOut = false;
-  let terminated = false;
-  let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
-  let killTimer: ReturnType<typeof setTimeout> | undefined;
-
-  const stderrChunks: Buffer[] = [];
-  let stderrBytes = 0;
-
-  const terminateChild = (): void => {
-    if (terminated) return;
-    terminated = true;
-    child.stdout.destroy();
-    child.kill("SIGTERM");
-    killTimer = setTimeout(() => {
-      child.kill("SIGKILL");
-    }, SIGKILL_GRACE_MS);
-    killTimer.unref();
-  };
-
-  child.stdout.on("error", () => {
-    // Prevent unhandled stream errors when aborting extraction early.
-  });
-
-  child.stderr.on("data", (chunk: Buffer) => {
-    if (stderrBytes >= MAX_CAPTURED_STDERR_BYTES) {
-      return;
-    }
-    const remaining = MAX_CAPTURED_STDERR_BYTES - stderrBytes;
-    const slice =
-      chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
-    stderrChunks.push(slice);
-    stderrBytes += slice.length;
-  });
-
-  if (timeoutMs > 0) {
-    timeoutTimer = setTimeout(() => {
-      timedOut = true;
-      terminateChild();
-    }, timeoutMs);
-  }
-
-  const childPromise = new Promise<ProcessOutcome>((resolve) => {
-    let settled = false;
-    const finish = (outcome: ProcessOutcome): void => {
-      if (settled) return;
-      settled = true;
-      if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
-      if (killTimer !== undefined) clearTimeout(killTimer);
-      resolve(outcome);
-    };
-
-    const collectStderr = (): string =>
-      Buffer.concat(stderrChunks).toString("utf8").trim();
-
-    child.once("error", (error: unknown) => {
-      finish({
-        exitCode: null,
-        signal: null,
-        stderr: collectStderr(),
-        timedOut,
-        errorCode: getErrnoCode(error),
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
-    });
-
-    child.once("close", (exitCode, signal) => {
-      finish({
-        exitCode,
-        signal,
-        stderr: collectStderr(),
-        timedOut,
-      });
-    });
-  });
-
-  const extractPromise = extractTarStream(child.stdout, targetDir, {
-    ...(options.maxEntries !== undefined
-      ? { maxEntries: options.maxEntries }
-      : {}),
-    ...(options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
-  }).then((result) => {
-    if (!result.ok) {
-      terminateChild();
-    }
-    return result;
-  });
-
-  const [extractResult, childResult] = await Promise.all([
-    extractPromise,
-    childPromise,
-  ]);
-
+function resolveExtractOutcome(
+  extractResult: ExtractWorkspaceResult,
+  childResult: CommandExecResult,
+): ExtractWorkspaceResult {
   if (
     !extractResult.ok &&
     (extractResult.kind === "unsafe-archive" ||
@@ -199,8 +83,7 @@ export async function extractFromChildProcess(
     return {
       ok: false,
       kind: "docker-not-installed",
-      message:
-        "Docker CLI was not found on PATH. Install Docker Desktop (or Docker Engine) and try again.",
+      message: DOCKER_MISSING_MESSAGE,
     };
   }
 
@@ -228,12 +111,7 @@ export async function extractFromChildProcess(
 
   if (childResult.exitCode !== 0) {
     const detail = summarizeStderr(childResult.stderr);
-    const exitDetail = formatExitDetail({
-      exitCode: childResult.exitCode,
-      signal: childResult.signal,
-      stderr: childResult.stderr,
-      timedOut: childResult.timedOut,
-    });
+    const exitDetail = formatExitDetail(childResult);
     return {
       ok: false,
       kind: "extract-failed",
@@ -247,6 +125,105 @@ export async function extractFromChildProcess(
   }
 
   return extractResult;
+}
+
+export async function extractFromChildProcess(
+  command: string,
+  args: readonly string[],
+  targetDir: string,
+  options: ExtractProcessOptions = {},
+): Promise<ExtractWorkspaceResult> {
+  const executable = resolveExecutable(command);
+  if (executable === null) {
+    return {
+      ok: false,
+      kind: "docker-not-installed",
+      message: DOCKER_MISSING_MESSAGE,
+    };
+  }
+
+  const timeoutMs = options.timeoutMs ?? DEFAULT_EXTRACT_TIMEOUT_MS;
+  const child = spawn(executable, [...args], {
+    shell: false,
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
+
+  const stderr = createStderrCollector();
+  stderr.attach(child.stderr);
+
+  let timedOut = false;
+  let terminated = false;
+  let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+  let cancelKillTimer: (() => void) | undefined;
+
+  const terminateChild = (): void => {
+    if (terminated) return;
+    terminated = true;
+    child.stdout.destroy();
+    cancelKillTimer = killChildWithGrace(child);
+  };
+
+  child.stdout.on("error", () => {
+    // Prevent unhandled stream errors when aborting extraction early.
+  });
+
+  if (timeoutMs > 0) {
+    timeoutTimer = setTimeout(() => {
+      timedOut = true;
+      terminateChild();
+    }, timeoutMs);
+  }
+
+  const childPromise = new Promise<CommandExecResult>((resolve) => {
+    let settled = false;
+    const finish = (outcome: CommandExecResult): void => {
+      if (settled) return;
+      settled = true;
+      if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
+      cancelKillTimer?.();
+      resolve(outcome);
+    };
+
+    child.once("error", (error: unknown) => {
+      finish({
+        exitCode: null,
+        signal: null,
+        stderr: stderr.read(),
+        timedOut,
+        errorCode: getErrnoCode(error),
+        errorMessage: toErrorMessage(error),
+      });
+    });
+
+    child.once("close", (exitCode, signal) => {
+      finish({
+        exitCode,
+        signal,
+        stderr: stderr.read(),
+        timedOut,
+      });
+    });
+  });
+
+  const extractPromise = extractTarStream(child.stdout, targetDir, {
+    ...(options.maxEntries !== undefined
+      ? { maxEntries: options.maxEntries }
+      : {}),
+    ...(options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
+  }).then((result) => {
+    if (!result.ok) {
+      terminateChild();
+    }
+    return result;
+  });
+
+  const [extractResult, childResult] = await Promise.all([
+    extractPromise,
+    childPromise,
+  ]);
+
+  return resolveExtractOutcome(extractResult, childResult);
 }
 
 export async function extractWorkspace(
@@ -263,6 +240,10 @@ export async function extractWorkspace(
     };
   }
 
-  const args = buildDockerExtractArgs(imageRef);
-  return extractFromChildProcess("docker", args, targetDir, options);
+  return extractFromChildProcess(
+    "docker",
+    buildDockerExtractArgs(imageRef),
+    targetDir,
+    options,
+  );
 }

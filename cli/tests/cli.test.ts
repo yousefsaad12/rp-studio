@@ -87,6 +87,32 @@ describe("rps CLI", () => {
     expect(stdout).toContain("--registry");
   });
 
+  it("displays expected arguments and flags in pull --help without colliding with root --version", async () => {
+    let stdout = "";
+    const program = createProgram();
+    for (const cmd of [program, ...program.commands]) {
+      cmd.exitOverride();
+      cmd.configureOutput({
+        writeOut: (str) => {
+          stdout += str;
+        },
+        writeErr: () => {},
+      });
+    }
+
+    await expect(
+      program.parseAsync(["node", "rps", "pull", "--help"]),
+    ).rejects.toThrow("(outputHelp)");
+
+    expect(stdout).toContain("<slug>");
+    expect(stdout).toContain("--stack <stack>");
+    expect(stdout).toContain("--version <semver>");
+    expect(stdout).toContain("--dir <path>");
+    expect(stdout).toContain("--registry <url>");
+    expect(stdout).toContain("--no-pull");
+    expect(stdout).toContain("--force");
+  });
+
   it("prints clean JSON to stdout when --json is passed", async () => {
     const dir = await createTempDir();
     await writeFile(path.join(dir, "assessment.yaml"), VALID_YAML, "utf8");

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { Command } from "commander";
 import { registerInfoCommand } from "./commands/info.js";
+import { registerPullCommand } from "./commands/pull.js";
 
 function getCliVersion(): string {
   const pkgUrl = new URL("../package.json", import.meta.url);
@@ -27,5 +28,6 @@ export function createProgram(): Command {
     .showHelpAfterError("(run with --help for usage)");
 
   registerInfoCommand(cmd);
+  registerPullCommand(cmd);
   return cmd;
 }

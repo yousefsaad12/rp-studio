@@ -1,9 +1,11 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { statSync } from "node:fs";
 import path from "node:path";
+import type { Readable } from "node:stream";
+import { getErrnoCode, toErrorMessage } from "../utils.js";
 
 export const MAX_CAPTURED_STDERR_BYTES = 8_192;
-const SIGKILL_GRACE_MS = 2_000;
+export const SIGKILL_GRACE_MS = 2_000;
 
 export interface CommandExecOptions {
   mode: "capture-stderr" | "inherit";
@@ -25,11 +27,53 @@ export type CommandExecutor = (
   options: CommandExecOptions,
 ) => Promise<CommandExecResult>;
 
-export function getErrnoCode(error: unknown): string | undefined {
-  if (typeof error === "object" && error !== null && "code" in error) {
-    return typeof error.code === "string" ? error.code : undefined;
-  }
-  return undefined;
+export interface BoundedStderrCollector {
+  attach(stream: Readable | null): void;
+  read(): string;
+}
+
+/**
+ * Drains a child's stderr stream continuously (preventing OS pipe deadlocks)
+ * while storing at most `maxBytes` in memory.
+ */
+export function createStderrCollector(
+  maxBytes: number = MAX_CAPTURED_STDERR_BYTES,
+): BoundedStderrCollector {
+  const chunks: Buffer[] = [];
+  let capturedBytes = 0;
+
+  return {
+    attach(stream: Readable | null): void {
+      if (!stream) return;
+      stream.on("data", (chunk: Buffer) => {
+        if (capturedBytes >= maxBytes) return;
+        const remaining = maxBytes - capturedBytes;
+        chunks.push(
+          chunk.length > remaining ? chunk.subarray(0, remaining) : chunk,
+        );
+        capturedBytes += Math.min(chunk.length, remaining);
+      });
+    },
+    read(): string {
+      return Buffer.concat(chunks).toString("utf8").trim();
+    },
+  };
+}
+
+/**
+ * Escalates SIGTERM -> SIGKILL after `graceMs` using an unref'd timer so the
+ * fallback timer never keeps the Node event loop alive. Returns a cancel fn.
+ */
+export function killChildWithGrace(
+  child: ChildProcess,
+  graceMs: number = SIGKILL_GRACE_MS,
+): () => void {
+  child.kill("SIGTERM");
+  const timer = setTimeout(() => {
+    child.kill("SIGKILL");
+  }, graceMs);
+  timer.unref();
+  return () => clearTimeout(timer);
 }
 
 /**
@@ -91,63 +135,44 @@ export function spawnCommand(
     let settled = false;
     let timedOut = false;
     let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
-    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    let cancelKillTimer: (() => void) | undefined;
 
-    const stderrChunks: Buffer[] = [];
-    let stderrBytes = 0;
+    const stderr = createStderrCollector();
 
     const finish = (result: CommandExecResult): void => {
       if (settled) return;
       settled = true;
       if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
-      if (killTimer !== undefined) clearTimeout(killTimer);
+      cancelKillTimer?.();
       resolve(result);
     };
 
     const child = spawn(executable, [...args], {
       shell: false,
       stdio:
-        options.mode === "inherit"
-          ? "inherit"
-          : ["ignore", "ignore", "pipe"],
+        options.mode === "inherit" ? "inherit" : ["ignore", "ignore", "pipe"],
       windowsHide: options.mode === "capture-stderr",
     });
 
-    if (options.mode === "capture-stderr" && child.stderr) {
-      child.stderr.on("data", (chunk: Buffer) => {
-        if (stderrBytes >= MAX_CAPTURED_STDERR_BYTES) {
-          return;
-        }
-        const remaining = MAX_CAPTURED_STDERR_BYTES - stderrBytes;
-        const slice =
-          chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
-        stderrChunks.push(slice);
-        stderrBytes += slice.length;
-      });
+    if (options.mode === "capture-stderr") {
+      stderr.attach(child.stderr);
     }
 
     if (options.timeoutMs !== undefined && options.timeoutMs > 0) {
       timeoutTimer = setTimeout(() => {
         timedOut = true;
-        child.kill("SIGTERM");
-        killTimer = setTimeout(() => {
-          child.kill("SIGKILL");
-        }, SIGKILL_GRACE_MS);
-        killTimer.unref();
+        cancelKillTimer = killChildWithGrace(child);
       }, options.timeoutMs);
     }
-
-    const collectStderr = (): string =>
-      Buffer.concat(stderrChunks).toString("utf8").trim();
 
     child.once("error", (error: unknown) => {
       finish({
         exitCode: null,
         signal: null,
-        stderr: collectStderr(),
+        stderr: stderr.read(),
         timedOut,
         errorCode: getErrnoCode(error),
-        errorMessage: error instanceof Error ? error.message : String(error),
+        errorMessage: toErrorMessage(error),
       });
     });
 
@@ -155,7 +180,7 @@ export function spawnCommand(
       finish({
         exitCode,
         signal,
-        stderr: collectStderr(),
+        stderr: stderr.read(),
         timedOut,
       });
     });
