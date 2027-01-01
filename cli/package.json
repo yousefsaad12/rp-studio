@@ -12,7 +12,8 @@
   },
   "dependencies": {
     "@rp-studio/shared": "workspace:*",
-    "commander": "^13.1.0"
+    "commander": "^13.1.0",
+    "tar": "^8.2.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

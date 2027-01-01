@@ -4,7 +4,7 @@ Candidate-facing CLI for inspecting, pulling, running, reproducing, and grading 
 
 ## Prerequisites
 
-- **Node.js 20+**
+- **Node.js 22+**
 - **Docker 20.10+** (with **Docker Compose v2** for `up` / `down` / `repro`)
 
 ## Quick Start (from repo root)
