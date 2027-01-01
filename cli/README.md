@@ -2,6 +2,11 @@
 
 Candidate-facing CLI for inspecting, pulling, running, reproducing, and grading RP Studio backend engineering assessments.
 
+## Prerequisites
+
+- **Node.js 20+**
+- **Docker 20.10+** (with **Docker Compose v2** for `up` / `down` / `repro`)
+
 ## Quick Start (from repo root)
 
 ```powershell
@@ -14,5 +19,5 @@ node cli/dist/index.js info ./scenarios/<slug> --registry ghcr.io/<org>
 
 ## Documentation
 
-- **[SPEC.md](./SPEC.md)** — CLI contract, planned candidate commands, and locked-in Mini-ADRs.
-- **[ARCHITECTURE.md](./ARCHITECTURE.md)** — Mermaid flow diagram, file map, design patterns, and living build progress.
+- **[SPEC.md](./SPEC.md)** — CLI contract, locked-in Mini-ADRs, and in-depth security & cross-platform invariants.
+- **[ARCHITECTURE.md](./ARCHITECTURE.md)** — Mermaid flow diagram, file map, design patterns, security controls by module, and build progress.

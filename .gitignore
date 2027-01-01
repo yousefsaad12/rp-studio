@@ -32,6 +32,9 @@ promo-video/
 # Local planning docs
 ROADMAP.md
 
+# Personal study notes
+topic-to-learn/
+
 # OS / Editor noise
 .DS_Store
 Thumbs.db
