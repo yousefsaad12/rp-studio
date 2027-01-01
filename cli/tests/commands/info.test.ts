@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { formatManifestError } from "../../src/manifest.js";
+import { formatManifestError } from "../../src/workspace/manifest.js";
 import {
   DEFAULT_REGISTRY,
   formatScenarioInfo,

@@ -3,7 +3,7 @@ import {
   versionSchema,
   type StackProfile,
 } from "@rp-studio/shared";
-import { DEFAULT_REGISTRY } from "./constants.js";
+import { DEFAULT_REGISTRY } from "../lib/constants.js";
 
 export const DEFAULT_SCENARIO_VERSION = "1.0.0";
 

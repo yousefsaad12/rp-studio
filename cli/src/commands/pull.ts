@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { AssessmentManifest, StackProfile } from "@rp-studio/shared";
 import type { Command } from "commander";
-import { DEFAULT_REGISTRY } from "../constants.js";
+import { DEFAULT_REGISTRY } from "../lib/constants.js";
 import { defaultDockerClient, type DockerClient } from "../docker/client.js";
 import {
   extractWorkspace,
@@ -13,13 +13,13 @@ import {
   DEFAULT_SCENARIO_VERSION,
   VALID_STACK_PROFILES,
   type ScenarioFetcher,
-} from "../fetcher.js";
-import { formatManifestError, loadManifest } from "../manifest.js";
+} from "../workspace/fetcher.js";
+import { formatManifestError, loadManifest } from "../workspace/manifest.js";
 import {
   StagingError,
   validateTargetDir,
   withSiblingStage,
-} from "../staging.js";
+} from "../workspace/staging.js";
 
 export interface PullOptions {
   slug: string;

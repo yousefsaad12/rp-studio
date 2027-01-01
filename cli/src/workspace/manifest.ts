@@ -5,7 +5,7 @@ import {
   type AssessmentManifest,
   type AssessmentParseIssue,
 } from "@rp-studio/shared";
-import { getErrnoCode, toErrorMessage } from "./utils.js";
+import { getErrnoCode, toErrorMessage } from "../lib/utils.js";
 
 export const MANIFEST_FILENAME = "assessment.yaml";
 

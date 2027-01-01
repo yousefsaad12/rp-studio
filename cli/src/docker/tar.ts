@@ -1,6 +1,6 @@
 import path from "node:path";
 import { extract, type TarInput } from "tar";
-import { toErrorMessage } from "../utils.js";
+import { toErrorMessage } from "../lib/utils.js";
 import { summarizeStderr } from "./errors.js";
 
 export const DEFAULT_MAX_EXTRACT_ENTRIES = 5_000;

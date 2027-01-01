@@ -14,7 +14,7 @@ import {
   createSiblingStageDir,
   validateTargetDir,
   withSiblingStage,
-} from "../src/staging.js";
+} from "../../src/workspace/staging.js";
 
 const tempDirs: string[] = [];
 

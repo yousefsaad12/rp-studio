@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { statSync } from "node:fs";
 import path from "node:path";
 import type { Readable } from "node:stream";
-import { getErrnoCode, toErrorMessage } from "../utils.js";
+import { getErrnoCode, toErrorMessage } from "../lib/utils.js";
 
 export const MAX_CAPTURED_STDERR_BYTES = 8_192;
 export const SIGKILL_GRACE_MS = 2_000;

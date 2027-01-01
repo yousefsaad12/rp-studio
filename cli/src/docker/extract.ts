@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { getErrnoCode, toErrorMessage } from "../utils.js";
+import { getErrnoCode, toErrorMessage } from "../lib/utils.js";
 import {
   formatExitDetail,
   summarizeStderr,

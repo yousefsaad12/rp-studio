@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { getErrnoCode, toErrorMessage } from "./utils.js";
+import { getErrnoCode, toErrorMessage } from "../lib/utils.js";
 
 export interface ValidatedTargetDir {
   targetDir: string;

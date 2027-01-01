@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_REGISTRY } from "../src/constants.js";
+import { DEFAULT_REGISTRY } from "../../src/lib/constants.js";
 import {
   createRegistryScenarioFetcher,
   DEFAULT_SCENARIO_VERSION,
   isStackProfile,
   VALID_STACK_PROFILES,
-} from "../src/fetcher.js";
+} from "../../src/workspace/fetcher.js";
 
 describe("isStackProfile", () => {
   it("accepts all 5 supported stack profiles", () => {
