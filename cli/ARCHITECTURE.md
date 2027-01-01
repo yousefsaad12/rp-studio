@@ -70,7 +70,12 @@ cli/
     ├── fetcher.ts                # ScenarioFetcher interface + M1 RegistryScenarioFetcher
     ├── fetcher.test.ts           # Unit + security boundary tests for slug/stack/version/registry
     ├── docker/
-    │   └── client.ts             # Hardened spawnCommand + DockerClient contracts (Chunk 3 next)
+    │   ├── exec.ts               # Hardened OS process runner (PATH-only Windows exec, timeouts, 8 KB stderr)
+    │   ├── exec.test.ts          # Real child-process tests (ENOENT, 128 KB pipe cap, timeout kill)
+    │   ├── errors.ts             # Pure Docker arg validation, ANSI-safe stderr summary, failure classifiers
+    │   ├── errors.test.ts        # Unit tests for validation, ANSI stripping, daemon-vs-not-found, Ctrl+C
+    │   ├── client.ts             # Thin DockerClient adapter (checkDaemon, imageExists, pullImage)
+    │   └── client.test.ts        # Deterministic adapter tests via injected fake CommandExecutor
     └── commands/
         ├── info.ts               # runInfo(), formatScenarioInfo(), registerInfoCommand()
         └── info.test.ts          # Unit + temp-dir integration tests for info
@@ -100,7 +105,8 @@ cli/
 | Module | Threat / Failure Mode Solved | Concrete Mechanism |
 |---|---|---|
 | `src/fetcher.ts` | Path traversal, CLI arg injection, OCI ref hijacking, prototype lookup bypass, silent empty `--version ""` | Reuses `slugSchema` & `versionSchema` (`!== undefined`), strict OCI host/port/path regex, `Object.prototype.hasOwnProperty` in `isStackProfile()`. |
-| `src/docker/client.ts` | Command injection, defense-in-depth arg injection, terminal/log injection, Windows CWD binary hijacking, OS pipe deadlock, memory bloat, hung processes & zombie timers | `spawn(..., { shell: false })`, `validateImageRefArg()` with `JSON.stringify()`, `resolveWindowsExecutable()` (`PATH`-only `.exe`), `stdio: ["ignore", "ignore", "pipe"]`, 8 KB bounded draining `stderr`, `SIGTERM → 2s → SIGKILL` with `.unref()` + `settled` guard, `windowsHide: true`. |
+| `src/docker/exec.ts` | Command injection, Windows CWD binary hijacking, OS pipe deadlock, memory bloat, hung processes & zombie timers | `spawn(..., { shell: false })`, `resolveExecutable()` (`PATH`-only `.exe`), `stdio: ["ignore", "ignore", "pipe"]`, 8 KB bounded draining `stderr`, `SIGTERM → 2s → SIGKILL` with `.unref()` + `settled` guard, `windowsHide: true`. |
+| `src/docker/errors.ts` & `client.ts` | Defense-in-depth arg injection, terminal/log injection, daemon-down misclassified as missing image, `Ctrl+C` false failures | `validateImageRefArg()` with `JSON.stringify()`, ANSI/OSC-stripping `summarizeStderr()`, daemon-connection-first `isImageNotFoundResult()`, cross-platform `SIGINT`/`130`/`0xC000013A` `isPullCancelledResult()`. |
 | `src/docker/extract.ts` *(Step 2B)* | Arbitrary code execution during extract, silent network pull, Tar-Slip (`../`), symlink escape, tar bombs | `docker run --rm --pull=never --network=none --read-only --entrypoint tar`, `tar.extract` with `preservePaths: false`, symlink/hardlink rejection, max bytes & file count cap. |
 | `src/commands/pull.ts` *(Step 3)* | Destructive overwrites, half-extracted broken folders, Windows `EXDEV` cross-drive rename errors | Fail-closed non-empty directory check (`--force` required), hidden sibling staging in `path.dirname(targetDir)`, post-extract `loadManifest()` verification. |
 
@@ -114,7 +120,7 @@ cli/
   - [x] Step 3: Temp-dir Vitest suite (`src/commands/info.test.ts` + `src/cli.test.ts`), live verification on `scenarios/clinic-appointment-hardening`, `cli/README.md`, and `cli/ARCHITECTURE.md`.
 - [ ] **Block 4 — `rps pull`, `rps diff`, `rps reset`** *(in progress on `feat/cli-pull`)*
   - [x] Step 1: `src/constants.ts`, `src/fetcher.ts`, `src/fetcher.test.ts` (10 tests passing).
-  - [ ] Step 2A: `src/docker/client.ts` (Chunks 1–2 complete: types, `validateImageRefArg`, `resolveWindowsExecutable`, `spawnCommand`; Chunk 3 `createDockerClient` + `client.test.ts` next).
+  - [x] Step 2A: `src/docker/exec.ts`, `src/docker/errors.ts`, `src/docker/client.ts` + paired tests (`exec.test.ts` 6, `errors.test.ts` 12, `client.test.ts` 12 — 52 total CLI tests passing).
   - [ ] Step 2B: `src/docker/extract.ts` + `src/docker/extract.test.ts`.
   - [ ] Step 3: `src/commands/pull.ts` + `src/commands/pull.test.ts` + live E2E verification.
   - [ ] Step 4: `src/snapshot.ts` + `src/snapshot.test.ts` wired into `rps pull`.
