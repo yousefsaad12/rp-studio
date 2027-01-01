@@ -2,12 +2,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { formatManifestError } from "../manifest.js";
+import { formatManifestError } from "../../src/manifest.js";
 import {
   DEFAULT_REGISTRY,
   formatScenarioInfo,
   runInfo,
-} from "./info.js";
+} from "../../src/commands/info.js";
 
 const VALID_YAML_BASE = `slug: clinic-appointment-hardening
 title: "MedSlot: Atomic Appointment Booking"

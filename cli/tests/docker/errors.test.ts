@@ -5,8 +5,8 @@ import {
   isPullCancelledResult,
   summarizeStderr,
   validateImageRefArg,
-} from "./errors.js";
-import type { CommandExecResult } from "./exec.js";
+} from "../../src/docker/errors.js";
+import type { CommandExecResult } from "../../src/docker/exec.js";
 
 function makeExecResult(
   overrides: Partial<CommandExecResult> = {},

@@ -4,7 +4,7 @@ import {
   DEFAULT_DOCKER_CHECK_TIMEOUT_MS,
   type CommandExecResult,
   type CommandExecutor,
-} from "./client.js";
+} from "../../src/docker/client.js";
 
 const VALID_IMAGE_REF =
   "ghcr.io/rp-studio/clinic-appointment-hardening:express-1.0.0";
@@ -68,7 +68,8 @@ describe("createDockerClient", () => {
       const exec = vi.fn<CommandExecutor>().mockResolvedValue(
         makeResult({
           exitCode: 1,
-          stderr: "\x1b[31mpermission denied while trying to connect to /var/run/docker.sock\x1b[0m",
+          stderr:
+            "\x1b[31mpermission denied while trying to connect to /var/run/docker.sock\x1b[0m",
         }),
       );
       const client = createDockerClient(exec);

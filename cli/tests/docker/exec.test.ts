@@ -3,7 +3,7 @@ import {
   MAX_CAPTURED_STDERR_BYTES,
   resolveExecutable,
   spawnCommand,
-} from "./exec.js";
+} from "../../src/docker/exec.js";
 
 describe("resolveExecutable", () => {
   it("keeps explicit executable paths unchanged", () => {

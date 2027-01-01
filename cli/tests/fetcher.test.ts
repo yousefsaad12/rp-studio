@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_REGISTRY } from "./constants.js";
+import { DEFAULT_REGISTRY } from "../src/constants.js";
 import {
   createRegistryScenarioFetcher,
   DEFAULT_SCENARIO_VERSION,
   isStackProfile,
   VALID_STACK_PROFILES,
-} from "./fetcher.js";
+} from "../src/fetcher.js";
 
 describe("isStackProfile", () => {
   it("accepts all 5 supported stack profiles", () => {
@@ -172,4 +172,3 @@ describe("createRegistryScenarioFetcher", () => {
     expect(result.message).toContain("http://");
   });
 });
-

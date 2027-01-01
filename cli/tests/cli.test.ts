@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createProgram } from "./cli.js";
+import { createProgram } from "../src/cli.js";
 
 const VALID_YAML = `slug: smoke-scenario
 title: "Smoke Test Scenario"
