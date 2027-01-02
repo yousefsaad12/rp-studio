@@ -6,13 +6,14 @@ import {
 } from "@rp-studio/shared";
 
 import type { Command } from "commander";
+import { DEFAULT_REGISTRY } from "../lib/constants.js";
 import {
   formatManifestError,
   loadManifest,
   type LoadManifestFailure,
-} from "../manifest.js";
+} from "../workspace/manifest.js";
 
-export const DEFAULT_REGISTRY = "ghcr.io/rp-studio";
+export { DEFAULT_REGISTRY };
 
 export interface InfoOptions {
   dir: string;

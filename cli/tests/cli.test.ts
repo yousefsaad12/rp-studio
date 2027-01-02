@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createProgram } from "./cli.js";
+import { createProgram } from "../src/cli.js";
 
 const VALID_YAML = `slug: smoke-scenario
 title: "Smoke Test Scenario"
@@ -85,6 +85,59 @@ describe("rps CLI", () => {
     expect(stdout).toContain("[dir]");
     expect(stdout).toContain("--json");
     expect(stdout).toContain("--registry");
+  });
+
+  it("displays expected arguments and flags in pull --help without colliding with root --version", async () => {
+    let stdout = "";
+    const program = createProgram();
+    for (const cmd of [program, ...program.commands]) {
+      cmd.exitOverride();
+      cmd.configureOutput({
+        writeOut: (str) => {
+          stdout += str;
+        },
+        writeErr: () => {},
+      });
+    }
+
+    await expect(
+      program.parseAsync(["node", "rps", "pull", "--help"]),
+    ).rejects.toThrow("(outputHelp)");
+
+    expect(stdout).toContain("<slug>");
+    expect(stdout).toContain("--stack <stack>");
+    expect(stdout).toContain("--version <semver>");
+    expect(stdout).toContain("--dir <path>");
+    expect(stdout).toContain("--registry <url>");
+    expect(stdout).toContain("--no-pull");
+    expect(stdout).toContain("--force");
+  });
+
+  it("displays expected flags in diff --help and reset --help", async () => {
+    for (const [subcmd, expectedFlags] of [
+      ["diff", ["[dir]", "--stat", "--json"]],
+      ["reset", ["[dir]", "-y, --yes"]],
+    ] as const) {
+      let stdout = "";
+      const program = createProgram();
+      for (const cmd of [program, ...program.commands]) {
+        cmd.exitOverride();
+        cmd.configureOutput({
+          writeOut: (str) => {
+            stdout += str;
+          },
+          writeErr: () => {},
+        });
+      }
+
+      await expect(
+        program.parseAsync(["node", "rps", subcmd, "--help"]),
+      ).rejects.toThrow("(outputHelp)");
+
+      for (const flag of expectedFlags) {
+        expect(stdout).toContain(flag);
+      }
+    }
   });
 
   it("prints clean JSON to stdout when --json is passed", async () => {

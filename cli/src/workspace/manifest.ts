@@ -5,6 +5,7 @@ import {
   type AssessmentManifest,
   type AssessmentParseIssue,
 } from "@rp-studio/shared";
+import { getErrnoCode, toErrorMessage } from "../lib/utils.js";
 
 export const MANIFEST_FILENAME = "assessment.yaml";
 
@@ -29,18 +30,6 @@ export interface LoadManifestFailure {
 }
 
 export type LoadManifestResult = LoadManifestSuccess | LoadManifestFailure;
-
-function getErrnoCode(error: unknown): string | undefined {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof error.code === "string"
-  ) {
-    return error.code;
-  }
-  return undefined;
-}
 
 export function formatManifestError(failure: LoadManifestFailure): string {
   if (failure.kind === "invalid-manifest" && failure.issues?.length) {
@@ -70,12 +59,11 @@ export async function loadManifest(dir: string): Promise<LoadManifestResult> {
       };
     }
 
-    const detail = error instanceof Error ? error.message : String(error);
     return {
       ok: false,
       kind: "read-error",
       manifestPath,
-      message: `Failed to read manifest at ${manifestPath}: ${detail}`,
+      message: `Failed to read manifest at ${manifestPath}: ${toErrorMessage(error)}`,
     };
   }
 
