@@ -6,6 +6,7 @@ import { registerInfoCommand } from "./commands/info.js";
 import { registerPullCommand } from "./commands/pull.js";
 import { registerReproCommand } from "./commands/repro.js";
 import { registerResetCommand } from "./commands/reset.js";
+import { registerTestCommand } from "./commands/test.js";
 import { registerUpCommand } from "./commands/up.js";
 
 function getCliVersion(): string {
@@ -39,5 +40,6 @@ export function createProgram(): Command {
   registerUpCommand(cmd);
   registerDownCommand(cmd);
   registerReproCommand(cmd);
+  registerTestCommand(cmd);
   return cmd;
 }

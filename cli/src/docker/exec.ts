@@ -14,6 +14,7 @@ export interface CommandExecOptions {
   mode: CommandExecMode;
   timeoutMs?: number;
   cwd?: string;
+  maxOutputBytes?: number;
 }
 
 export interface CommandExecResult {
@@ -153,11 +154,12 @@ export function spawnCommand(
     let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
     let cancelKillTimer: (() => void) | undefined;
 
-    const stdout = createBoundedCollector(MAX_CAPTURED_OUTPUT_BYTES);
+    const maxOut = options.maxOutputBytes ?? MAX_CAPTURED_OUTPUT_BYTES;
+    const stdout = createBoundedCollector(maxOut);
     const stderr = createBoundedCollector(
       options.mode === "capture-output"
-        ? MAX_CAPTURED_OUTPUT_BYTES
-        : MAX_CAPTURED_STDERR_BYTES,
+        ? maxOut
+        : (options.maxOutputBytes ?? MAX_CAPTURED_STDERR_BYTES),
     );
 
     const finish = (result: CommandExecResult): void => {

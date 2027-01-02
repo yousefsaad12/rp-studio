@@ -18,6 +18,8 @@ export const DEFAULT_APP_SERVICE = "app";
 export const DEFAULT_COMPOSE_CHECK_TIMEOUT_MS = 10_000;
 export const DEFAULT_COMPOSE_UP_TIMEOUT_MS = 120_000;
 export const DEFAULT_COMPOSE_DOWN_TIMEOUT_MS = 60_000;
+const ONE_SHOT_HOST_TIMEOUT_BUFFER_MS = 5_000;
+const ONE_SHOT_MAX_OUTPUT_BYTES = 65_536;
 
 const VALID_SERVICE_NAME = /^[a-z0-9][a-z0-9_-]*$/i;
 const PORT_CONFLICT_PATTERN =
@@ -41,6 +43,15 @@ export interface ComposeFailure {
 export type ComposeActionResult = { ok: true } | ComposeFailure;
 export type ComposeRunningResult = { ok: true; running: boolean } | ComposeFailure;
 export type ComposeLogsResult = { ok: true; logs: string } | ComposeFailure;
+export type ComposeOneShotResult =
+  | {
+      ok: true;
+      exitCode: number | null;
+      stdout: string;
+      stderr: string;
+      timedOut: boolean;
+    }
+  | ComposeFailure;
 
 export interface ComposeClient {
   checkCompose(): Promise<ComposeActionResult>;
@@ -49,6 +60,12 @@ export interface ComposeClient {
   isServiceRunning(projectDir: string, service?: string): Promise<ComposeRunningResult>;
   getServiceLogs(projectDir: string, service?: string, tailLines?: number): Promise<ComposeLogsResult>;
   execService(projectDir: string, service: string, command: string): Promise<ComposeActionResult>;
+  runOneShot(
+    projectDir: string,
+    service: string,
+    command: string,
+    timeoutMs: number,
+  ): Promise<ComposeOneShotResult>;
 }
 
 export function buildComposeBaseArgs(projectDir: string): string[] {
@@ -233,6 +250,68 @@ export function createComposeClient(
         includeStderr: false,
       });
       return res.ok ? { ok: true } : res;
+    },
+
+    async runOneShot(projectDir, service, command, timeoutMs): Promise<ComposeOneShotResult> {
+      const badName = invalidServiceFailure(service);
+      if (badName) return badName;
+      if (!command.trim()) {
+        return {
+          ok: false,
+          kind: "invalid-argument",
+          message: "Container run command must be a non-empty string.",
+        };
+      }
+
+      const resolved = path.resolve(projectDir);
+      const args = [
+        ...buildComposeBaseArgs(resolved),
+        "run",
+        "--rm",
+        "--no-deps",
+        "--no-ports",
+        "-T",
+        service,
+        "sh",
+        "-c",
+        command,
+      ];
+
+      const result = await exec("docker", args, {
+        mode: "capture-output",
+        timeoutMs: Math.max(1_000, timeoutMs) + ONE_SHOT_HOST_TIMEOUT_BUFFER_MS,
+        cwd: resolved,
+        maxOutputBytes: ONE_SHOT_MAX_OUTPUT_BYTES,
+      });
+
+      if (result.errorCode === "ENOENT") {
+        return {
+          ok: false,
+          kind: "docker-not-installed",
+          message:
+            "Docker CLI was not found on PATH. Install Docker Desktop (or Docker Engine) and try again.",
+        };
+      }
+      if (result.errorCode !== undefined) {
+        const detail = result.errorMessage
+          ? summarizeStderr(result.errorMessage)
+          : undefined;
+        return {
+          ok: false,
+          kind: "compose-failed",
+          message: detail
+            ? `Failed to execute Docker CLI (${result.errorCode}): ${detail}`
+            : `Failed to execute Docker CLI (${result.errorCode}).`,
+        };
+      }
+
+      return {
+        ok: true,
+        exitCode: result.exitCode,
+        stdout: result.stdout ?? "",
+        stderr: result.stderr,
+        timedOut: result.timedOut,
+      };
     },
   };
 }

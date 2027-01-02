@@ -33,6 +33,8 @@
 | **Manifest-Free `rps down` (Block 5)** | Require only `docker-compose.yml` (not a valid `assessment.yaml`) for `rps down` | Slightly less metadata printed on teardown, in exchange for always letting a candidate stop containers even if they accidentally broke `assessment.yaml`. |
 | **Docker Compose v2 Adapter (`src/docker/compose.ts`, Block 5)** | Wrap `docker compose` behind `ComposeClient` using a unified `runCompose()` spec helper + shared `classifyCommonFailure()` from `errors.ts` and shared `src/docker/preflight.ts` | Thin adapter layer (~229 lines) + 84-line preflight helper, in exchange for pinned `-f`/`--project-directory`, `lstat` compose-file symlink blocking, zero host shell injection, ANSI-sanitized tail logs, port-conflict hints, and millisecond fake-executor unit tests. |
 | **Leave Container on Health Timeout (Block 5)** | On healthcheck timeout or startup crash, leave the container in place and print the last 25 sanitized log lines instead of auto-running `rps down` | User must run `rps down` to tear down a failed start, in exchange for preserving full `docker compose logs` for debugging and not killing slow cold first boots mid-migration. |
+| **Isolated Ephemeral Grader Containers (`compose run --rm --no-deps --no-ports`, Block 6)** | Run each grading suite in its own ephemeral container (`runOneShot`) with both in-container `timeout -k 2` and host `spawnCommand` timeout instead of `compose exec` inside the live dev container | ~0.5s container boot overhead per suite, in exchange for working whether `rps up` is running or stopped, zero port conflicts (`--no-ports`), and guaranteed Linux PID-namespace cleanup so hanging or crashing suites never leak zombies or poison later suites. |
+| **Zero `blueprint.json` Coupling in Grader (Block 6)** | Drive `rps test` strictly from `assessment.yaml` + `.grader/.integrity.json` + discovered `.grader/` task suites (distributing 100 pts evenly); verify `blueprintContractHash` only when both `.integrity.json` includes it and `blueprint.json` exists | Equal task weights when authoring metadata is absent, in exchange for clean runtime/authoring decoupling and full backward compatibility. |
 
 ---
 
@@ -41,7 +43,7 @@
 - **Block 3 (Done):** `rp-studio info [dir] [--json] [--registry <url>]` — Load `[dir]/assessment.yaml` via `@rp-studio/shared` and display title, slug, version, difficulty, timebox, XP reward, stack details, healthcheck, commands, and Docker image ref.
 - **Block 4 (Done):** `rp-studio pull <slug> --stack=<stack>`, `rp-studio diff`, `rp-studio reset` — Download pre-built scenario image + extract starter workspace, diff edits, and reset cleanly.
 - **Block 5 (Done):** `rp-studio up`, `rp-studio down`, `rp-studio repro` — Manage Docker Compose lifecycle, wait for `/api/health`, and run the live reproduction script.
-- **Block 6:** `rp-studio test` — Multi-runner local grader inside the container with integrity verification and timeout capture.
+- **Block 6 (Done):** `rp-studio test` — Multi-runner local grader inside isolated containers with fail-closed integrity verification and timeout capture.
 - **Block 7:** `rp-studio report`, `rp-studio hint`, `rp-studio debrief` — Scorecard persistence, progressive hints, and post-attempt debrief.
 - **Milestone 2:** `rp-studio login`, `rp-studio submit` — Authenticate and sync verified score & XP online.
 
@@ -213,7 +215,32 @@ rps repro [dir]
 
 ---
 
-## 7. Cross-Platform Support Matrix (Windows, macOS, Linux)
+## 7. Block 6 Contract (`rps test`)
+
+```text
+rps test [dir] [options]
+```
+
+| Argument / Flag | Default | Description |
+|---|---|---|
+| `[dir]` | `.` | Path to a pulled scenario directory containing `assessment.yaml`, `docker-compose.yml`, and `.grader/` |
+| `--json` | `false` | Print structured `GraderReport` JSON payload (consumed by Block 7 `rps report`) |
+| `--timeout <ms>` | `30000` | Per-suite timeout in milliseconds (`1000`–`300000`) |
+
+### Grading Pipeline & Invariants
+1. **Fail-Closed Integrity (`src/grader/integrity.ts`):** Verifies `.grader/.integrity.json` via `lstat` (blocks symlinks), strict POSIX path containment (`..`/absolute/drive-letter rejection), SHA-256 checksums for every sealed file, and optional `blueprintContractHash`. Any missing, corrupt, or tampered file immediately fails closed (`score: 0/100`, `passed: false`, zero suites executed).
+2. **Multi-Runner Strategy (`src/grader/{runners,parsers}.ts`):** Compile-time exhaustive `Record<GraderTestRunner, TestRunnerAdapter>` supporting `node:test` (TAP), `jest` (JSON), `vitest` (JSON), `dotnet-test`, and `go-test` (NDJSON). Validates every discovered suite filename against `/^[a-zA-Z0-9._/-]+$/`.
+3. **Isolated Execution & Double Timeout (`src/grader/engine.ts` + `docker/compose.ts`):** Each suite runs inside `docker compose run --rm --no-deps --no-ports -T app sh -c "timeout -k 2 <sec> ..."` with a 64 KiB bounded draining collector and host timeout (`timeoutMs + 5s`), classifying every suite as `pass`, `fail`, `crash`, or `timeout` with ANSI-stripped failure/crash snippets.
+
+### Block 6 Step-by-Step Build Plan (Completed — `feat/cli-grader`)
+
+- [x] **Step 6A — Grader Types & Integrity Verifier (`src/grader/{types,integrity}.ts` + `tests/grader/integrity.test.ts`):** `GraderReport`/`SuiteResult` contracts derived from `@rp-studio/shared` + fail-closed `.integrity.json` SHA-256 verifier.
+- [x] **Step 6B — 5-Runner Parsers & Adapters (`src/grader/{parsers,runners}.ts` + `tests/grader/runners.test.ts`):** Pure TAP, Jest/Vitest JSON, dotnet-test, and Go NDJSON parsers + `classifySuiteExecution()` (`pass`/`fail`/`crash`/`timeout`) + `timeout -k 2` command builders.
+- [x] **Step 6C — Grader Engine & `rps test` (`src/docker/compose.ts` `runOneShot`, `src/grader/engine.ts`, `src/commands/test.ts`, `src/cli.ts` + paired tests):** Isolated ephemeral suite runs, 100-pt scoring, `--json`/`--timeout` CLI flags, full monorepo build & tests passing.
+
+---
+
+## 8. Cross-Platform Support Matrix (Windows, macOS, Linux)
 
 | Concern | Windows (`win32`) | macOS (`darwin`) | Linux (`linux`) | Implementation |
 |---|---|---|---|---|

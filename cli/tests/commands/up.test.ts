@@ -73,6 +73,13 @@ function makeFakeComposeClient(
     isServiceRunning: vi.fn().mockResolvedValue({ ok: true, running: true }),
     getServiceLogs: vi.fn().mockResolvedValue({ ok: true, logs: "" }),
     execService: vi.fn().mockResolvedValue({ ok: true }),
+    runOneShot: vi.fn().mockResolvedValue({
+      ok: true,
+      exitCode: 0,
+      stdout: "",
+      stderr: "",
+      timedOut: false,
+    }),
     ...overrides,
   };
 }
