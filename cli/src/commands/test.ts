@@ -1,18 +1,13 @@
 import type { Command } from "commander";
 import { defaultDockerClient, type DockerClient } from "../docker/client.js";
-import {
-  defaultComposeClient,
-  type ComposeClient,
-} from "../docker/compose.js";
-import {
-  ensureComposeFile,
-  ensureComposeReady,
-} from "../docker/preflight.js";
+import { defaultComposeClient, type ComposeClient } from "../docker/compose.js";
+import { ensureComposeFile, ensureComposeReady } from "../docker/preflight.js";
 import {
   DEFAULT_SUITE_TIMEOUT_MS,
   runGradingEngine,
   type GradingEngineDependencies,
 } from "../grader/engine.js";
+import { saveLastReport } from "../grader/report.js";
 import type { GraderReport, SuiteResult } from "../grader/types.js";
 import { createStageGuard, type StageGuard } from "../lib/stage.js";
 import { formatManifestError, loadManifest } from "../workspace/manifest.js";
@@ -28,6 +23,7 @@ export interface TestCommandOptions {
 export interface TestCommandDependencies extends GradingEngineDependencies {
   dockerClient?: Pick<DockerClient, "checkDaemon">;
   composeClient?: Pick<ComposeClient, "checkCompose" | "runOneShot">;
+  persistReport?: boolean;
 }
 
 export type TestFailureStage =
@@ -38,7 +34,7 @@ export type TestFailureStage =
   | "grader";
 
 export type TestCommandResult =
-  | { ok: true; report: GraderReport }
+  | { ok: true; report: GraderReport; persistWarning?: string }
   | { ok: false; stage: TestFailureStage; message: string };
 
 const testStage: StageGuard<TestFailureStage> = createStageGuard();
@@ -103,7 +99,19 @@ export async function runTest(
     );
     testStage.assertOk(graded, "grader");
 
-    return { ok: true, report: graded.report };
+    let persistWarning: string | undefined;
+    if (deps.persistReport !== false) {
+      const saved = await saveLastReport(dir, graded.report);
+      if (!saved.ok) {
+        persistWarning = saved.message;
+      }
+    }
+
+    return {
+      ok: true,
+      report: graded.report,
+      ...(persistWarning !== undefined ? { persistWarning } : {}),
+    };
   } catch (error: unknown) {
     if (testStage.isStageError(error)) {
       return { ok: false, stage: error.stage, message: error.message };
@@ -199,6 +207,10 @@ export function registerTestCommand(program: Command): void {
         console.error(result.message);
         process.exitCode = 1;
         return;
+      }
+
+      if (result.persistWarning) {
+        console.error(`Warning: ${result.persistWarning}`);
       }
 
       if (flags.json) {

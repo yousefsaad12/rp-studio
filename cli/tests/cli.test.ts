@@ -113,7 +113,7 @@ describe("rps CLI", () => {
     expect(stdout).toContain("--force");
   });
 
-  it("displays expected flags in diff, reset, up, down, repro, and test --help", async () => {
+  it("displays expected flags in diff, reset, up, down, repro, test, and report --help", async () => {
     for (const [subcmd, expectedFlags] of [
       ["diff", ["[dir]", "--stat", "--json"]],
       ["reset", ["[dir]", "-y, --yes"]],
@@ -121,6 +121,7 @@ describe("rps CLI", () => {
       ["down", ["[dir]", "-v, --volumes"]],
       ["repro", ["[dir]"]],
       ["test", ["[dir]", "--json", "--timeout <ms>"]],
+      ["report", ["[dir]", "--json"]],
     ] as const) {
       let stdout = "";
       const program = createProgram();

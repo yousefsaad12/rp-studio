@@ -8,6 +8,7 @@ import {
 } from "../docker/compose.js";
 import { GRADER_DIR_NAME, verifyIntegrity } from "./integrity.js";
 import { classifySuiteExecution } from "./parsers.js";
+import { computeElapsedMinutes } from "./report.js";
 import { getTestRunnerAdapter, type TestRunnerAdapter } from "./runners.js";
 import {
   GRADER_REPORT_SCHEMA_VERSION,
@@ -112,6 +113,7 @@ export async function runGradingEngine(
   const testRunner = manifest.stack.testRunner;
   const adapter = getTestRunnerAdapter(testRunner);
   const startMs = nowFn();
+  const elapsedMinutes = await computeElapsedMinutes(resolvedDir, startMs);
 
   const integrity = await checkIntegrity(resolvedDir);
   if (!integrity.ok) {
@@ -121,10 +123,13 @@ export async function runGradingEngine(
         schemaVersion: GRADER_REPORT_SCHEMA_VERSION,
         slug: manifest.slug,
         title: manifest.title,
+        difficulty: manifest.difficulty,
         stack,
         testRunner,
         ranAt: new Date(startMs).toISOString(),
         durationMs: Math.max(0, nowFn() - startMs),
+        timeboxMinutes: manifest.timeboxMinutes,
+        elapsedMinutes,
         integrity,
         baseline: null,
         tasks: [],
@@ -141,7 +146,9 @@ export async function runGradingEngine(
     command: string;
     weight: number;
     allowGenericPass?: boolean;
-  }): Promise<{ ok: true; suite: SuiteResult } | { ok: false; message: string }> {
+  }): Promise<
+    { ok: true; suite: SuiteResult } | { ok: false; message: string }
+  > {
     const suiteStart = nowFn();
     const run = await composeClient.runOneShot(
       resolvedDir,
@@ -250,10 +257,13 @@ export async function runGradingEngine(
       schemaVersion: GRADER_REPORT_SCHEMA_VERSION,
       slug: manifest.slug,
       title: manifest.title,
+      difficulty: manifest.difficulty,
       stack,
       testRunner,
       ranAt: new Date(startMs).toISOString(),
       durationMs: Math.max(0, nowFn() - startMs),
+      timeboxMinutes: manifest.timeboxMinutes,
+      elapsedMinutes,
       integrity,
       baseline: baselineRun.suite,
       tasks,

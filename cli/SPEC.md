@@ -35,6 +35,9 @@
 | **Leave Container on Health Timeout (Block 5)**                                             | On healthcheck timeout or startup crash, leave the container in place and print the last 25 sanitized log lines instead of auto-running `rps down`                                                                                                             | User must run `rps down` to tear down a failed start, in exchange for preserving full `docker compose logs` for debugging and not killing slow cold first boots mid-migration.                                                                                                                                       |
 | **Isolated Ephemeral Grader Containers (`compose run --rm --no-deps --no-ports`, Block 6)** | Run each grading suite in its own ephemeral container (`runOneShot`) with both in-container `timeout -k 2` and host `spawnCommand` timeout instead of `compose exec` inside the live dev container                                                             | ~0.5s container boot overhead per suite, in exchange for working whether `rps up` is running or stopped, zero port conflicts (`--no-ports`), and guaranteed Linux PID-namespace cleanup so hanging or crashing suites never leak zombies or poison later suites.                                                     |
 | **Zero `blueprint.json` Coupling in Grader (Block 6)**                                      | Drive `rps test` strictly from `assessment.yaml` + `.grader/.integrity.json` + discovered `.grader/` task suites (distributing 100 pts evenly); verify `blueprintContractHash` only when both `.integrity.json` includes it and `blueprint.json` exists        | Equal task weights when authoring metadata is absent, in exchange for clean runtime/authoring decoupling and full backward compatibility.                                                                                                                                                                            |
+| **Atomic `.grader/.last-report.json` + Diff Exclusion (Block 7)**                           | Persist the latest `GraderReport` atomically via sibling temp file + `rename` inside `.grader/` (best-effort warning on write failure so test output is never hidden), and add `.grader/.last-report.json` + `.grader/.attempt.json` to `IGNORED_REL_FILES` in `workspace/walk.ts` | Keeps only the latest run locally (no multi-attempt history DB in M1), in exchange for instant offline `rps report`, clean `rps diff`/`rps reset`, and zero `.integrity.json` collisions.                                                                                                                          |
+| **Keep `difficulty` Only in YAML + Local Performance Rating (Block 7)**                     | Keep `difficulty: entry \| junior \| mid \| senior` unchanged in `assessment.yaml`; compute single-attempt Grade (`S`–`F`) and Codeforces-style Performance Rating (`rating.ts`) locally from `difficulty` + score + baseline + timebox, deferring user account rating deltas & multi-scenario Elo to the M2 API | All scenarios of the same `difficulty` share one base rating (`1000`/`1200`/`1500`/`1900`) offline in M1, in exchange for zero `@rp-studio/shared` schema churn and clean separation between local estimates and server-authoritative M2 account ratings.                                                          |
+| **Defer `rps hint` & `rps debrief` (Block 7)**                                              | Ship `rps report` in Block 7 and move `rps hint` / `rps debrief` to the post-M1 TODO backlog until the authoring pipeline emits `.grader/hints.json` & `.grader/debrief.json` | No CLI hints/debrief in M1, in exchange for YAGNI focus and shipping the Milestone 1 core loop cleanly to CI/npm release (Block 8).                                                                                                                                                                                  |
 
 ---
 
@@ -44,7 +47,7 @@
 - **Block 4 (Done):** `rp-studio pull <slug> --stack=<stack>`, `rp-studio diff`, `rp-studio reset` — Download pre-built scenario image + extract starter workspace, diff edits, and reset cleanly.
 - **Block 5 (Done):** `rp-studio up`, `rp-studio down`, `rp-studio repro` — Manage Docker Compose lifecycle, wait for `/api/health`, and run the live reproduction script.
 - **Block 6 (Done):** `rp-studio test` — Multi-runner local grader inside isolated containers with fail-closed integrity verification and timeout capture.
-- **Block 7:** `rp-studio report` — Persisted local grading report (`.grader/.last-report.json`), elapsed-time tracking, and terminal scorecard table (`--json` supported).
+- **Block 7 (Done):** `rp-studio report` — Persisted local grading report (`.grader/.last-report.json`), elapsed-time tracking, Grade (`S`–`F`), and Codeforces-style performance rating/rank (`--json` supported).
 - **Milestone 2:** `rp-studio login`, `rp-studio submit` — Authenticate and sync verified score & XP online.
 - **TODO (Deferred / Post-M1):** `rp-studio hint`, `rp-studio debrief` — Progressive per-task hints and post-attempt learning debrief (deferred until authoring pipeline emits `.grader/hints.json` and `.grader/debrief.json`).
 
@@ -248,7 +251,31 @@ rps test [dir] [options]
 
 ---
 
-## 8. Cross-Platform Support Matrix (Windows, macOS, Linux)
+## 8. Block 7 Contract (`rps report`)
+
+```text
+rps report [dir] [options]
+```
+
+| Argument / Flag | Default | Description |
+|---|---|---|
+| `[dir]` | `.` | Path to a pulled scenario directory containing `.grader/.last-report.json` |
+| `--json` | `false` | Print the persisted `GraderReport` merged with its computed `evaluation` (`{ ...report, evaluation }`) as JSON |
+
+### Persistence, Timing & Codeforces Performance Rating
+1. **Elapsed Time (`src/grader/report.ts`):** `computeElapsedMinutes()` checks `.grader/.attempt.json` (`startedAt`) first, falls back to `.rp-studio/snapshot.json` (`createdAt`), clamps negative clock skew to `0`, and returns `null` (`N/A`) when neither exists.
+2. **Atomic Persistence & Symlink Hardening (`src/grader/report.ts` + `report-parser.ts`):** `saveLastReport()` and `loadLastReport()` verify both `.grader/` and `.grader/.last-report.json` via `lstat` (blocking symlinks/non-regular files), write atomically via `.last-report-<uuid>.tmp` + `rename`, and fail closed on corrupt JSON or invalid schemas.
+3. **Grade & Codeforces Performance Rating (`src/grader/rating.ts`):** Pure `evaluateAttemptRating(report)` maps `difficulty` (`entry: 1000`, `junior: 1200`, `mid: 1500`, `senior: 1900`), score (`-6`/missing `%`), timebox speed bonus/overtime penalty (`±200` cap), and baseline regression cap (`D`, `-200`) to a letter grade (`S`/`A`/`B`/`C`/`D`/`F`) and Codeforces rank band (`Unrated`, `Newbie`, `Pupil`, `Specialist`, `Expert`, `Candidate Master`, `Master`). Official account rating deltas are computed server-side in Milestone 2 API.
+
+### Block 7 Step-by-Step Build Plan (Completed — `feat/cli-report`)
+
+- [x] **Step 7A — Grade & Codeforces Performance Rating (`src/grader/{types,rating}.ts` + `tests/grader/rating.test.ts`):** Pure attempt rating & rank band evaluator.
+- [x] **Step 7B — Atomic Report Persistence & Elapsed Time (`src/grader/{report-parser,report}.ts`, `src/workspace/walk.ts` + `tests/grader/report.test.ts`):** Symlink-hardened atomic `.grader/.last-report.json` I/O, cast-free JSON validation, `.attempt.json` → `snapshot.json` timing, and `rps diff`/`rps reset` exclusion.
+- [x] **Step 7C — `rps report` Command & Engine Wiring (`src/grader/engine.ts`, `src/commands/{test,report}.ts`, `src/cli.ts` + paired tests):** Scorecard table, `--json`, best-effort save in `rps test`, full monorepo build & tests passing.
+
+---
+
+## 9. Cross-Platform Support Matrix (Windows, macOS, Linux)
 
 | Concern               | Windows (`win32`)                                                                                                        | macOS (`darwin`)                                             | Linux (`linux`)                                                                                        | Implementation                                                                                 |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
