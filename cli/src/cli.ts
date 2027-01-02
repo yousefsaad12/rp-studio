@@ -4,6 +4,7 @@ import { registerDiffCommand } from "./commands/diff.js";
 import { registerDownCommand } from "./commands/down.js";
 import { registerInfoCommand } from "./commands/info.js";
 import { registerPullCommand } from "./commands/pull.js";
+import { registerReportCommand } from "./commands/report.js";
 import { registerReproCommand } from "./commands/repro.js";
 import { registerResetCommand } from "./commands/reset.js";
 import { registerTestCommand } from "./commands/test.js";
@@ -41,5 +42,6 @@ export function createProgram(): Command {
   registerDownCommand(cmd);
   registerReproCommand(cmd);
   registerTestCommand(cmd);
+  registerReportCommand(cmd);
   return cmd;
 }

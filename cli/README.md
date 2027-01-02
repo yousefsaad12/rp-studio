@@ -17,7 +17,8 @@ Candidate-facing, cross-platform CLI for inspecting, pulling, running, reproduci
 - `rps up [dir] [--build]` — Start the scenario container detached (`--no-build` by default), poll `/api/health` with fast crash detection + tail logs on failure, and print the ready React UI & API URLs.
 - `rps down [dir] [-v, --volumes]` — Stop the scenario container cleanly (`--remove-orphans`), freeing ports and DB locks (works even if `assessment.yaml` is broken).
 - `rps repro [dir]` — Run the scenario's live bug reproduction script (`manifest.commands.repro`) inside the running container and forward its exit code cleanly.
-- `rps test [dir] [--json] [--timeout <ms>]` — Verify sealed `.grader/.integrity.json` checksums (fail-closed) and run baseline + task suites in isolated ephemeral Docker containers across `node:test`, `vitest`, `jest`, `dotnet-test`, and `go-test`.
+- `rps test [dir] [--json] [--timeout <ms>]` — Verify sealed `.grader/.integrity.json` checksums (fail-closed) and run baseline + task suites in isolated ephemeral Docker containers across `node:test`, `vitest`, `jest`, `dotnet-test`, and `go-test`; atomically persists `.grader/.last-report.json`.
+- `rps report [dir] [--json]` — Display the persisted scorecard table, elapsed time vs. timebox, letter grade (`S`–`F`), and Codeforces-style performance rating/rank without re-running Docker.
 
 ## Quick Start (from repo root)
 
@@ -36,10 +37,13 @@ node cli/dist/index.js reset ./my-attempt --yes
 node cli/dist/index.js up ./my-attempt
 node cli/dist/index.js repro ./my-attempt
 node cli/dist/index.js test ./my-attempt
+node cli/dist/index.js report ./my-attempt
+node cli/dist/index.js report ./my-attempt --json
 node cli/dist/index.js down ./my-attempt
 ```
 
 ## Documentation
 
-- **[SPEC.md](./SPEC.md)** — Full command contracts, locked-in Mini-ADRs, security invariants, cross-platform matrix, and Block 4 build plan.
+- **[DOCS.md](./DOCS.md)** — Plain-English developer guide explaining every folder, file, command, and the grading/rating flow.
+- **[SPEC.md](./SPEC.md)** — Full command contracts, locked-in Mini-ADRs, security invariants, cross-platform matrix, and step-by-step build plans.
 - **[ARCHITECTURE.md](./ARCHITECTURE.md)** — Mermaid architecture diagram, end-to-end `rps pull` flow, file map, design patterns, security controls, and build log.

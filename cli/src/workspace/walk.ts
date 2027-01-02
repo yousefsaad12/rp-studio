@@ -15,6 +15,10 @@ const IGNORED_DIR_NAMES: ReadonlySet<string> = new Set([
   "build",
 ]);
 const IGNORED_REL_PREFIXES: readonly string[] = ["server/bin", "server/obj"];
+const IGNORED_REL_FILES: ReadonlySet<string> = new Set([
+  ".grader/.last-report.json",
+  ".grader/.attempt.json",
+]);
 const RUNTIME_DB_PATTERN = /\.(?:db|db-wal|db-shm|db-journal)$/i;
 const WINDOWS_DRIVE_PREFIX = /^[A-Za-z]:/;
 
@@ -106,6 +110,9 @@ export async function walkWorkspace(
       }
 
       if (entry.isFile()) {
+        if (IGNORED_REL_FILES.has(relPath)) {
+          continue;
+        }
         if (isRuntimeDbFile(entry.name)) {
           runtimeDbFiles.push(relPath);
         } else {

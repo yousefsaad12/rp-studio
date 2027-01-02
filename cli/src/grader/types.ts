@@ -1,4 +1,4 @@
-import type { StackConfig, StackProfile } from "@rp-studio/shared";
+import type { Difficulty, StackConfig, StackProfile } from "@rp-studio/shared";
 
 export type GraderTestRunner = StackConfig["testRunner"];
 
@@ -58,10 +58,13 @@ export interface GraderReport {
   schemaVersion: 1;
   slug: string;
   title: string;
+  difficulty?: Difficulty;
   stack: StackProfile;
   testRunner: GraderTestRunner;
   ranAt: string;
   durationMs: number;
+  timeboxMinutes?: number;
+  elapsedMinutes?: number | null;
   integrity: IntegrityCheckResult;
   baseline: SuiteResult | null;
   tasks: SuiteResult[];

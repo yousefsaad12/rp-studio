@@ -7,6 +7,7 @@ import {
   parseSuiteTimeoutOption,
   runTest,
 } from "../../src/commands/test.js";
+import { loadLastReport } from "../../src/grader/report.js";
 
 const VALID_MANIFEST_YAML = `slug: clinic-appointment-hardening
 title: "MedSlot: Atomic Appointment Booking"
@@ -41,7 +42,11 @@ async function createScenarioDir(): Promise<string> {
   tempDirs.push(dir);
   await mkdir(path.join(dir, ".grader"), { recursive: true });
   await mkdir(path.join(dir, "tests"), { recursive: true });
-  await writeFile(path.join(dir, "assessment.yaml"), VALID_MANIFEST_YAML, "utf8");
+  await writeFile(
+    path.join(dir, "assessment.yaml"),
+    VALID_MANIFEST_YAML,
+    "utf8",
+  );
   await writeFile(
     path.join(dir, "docker-compose.yml"),
     "services:\n  app:\n    image: demo:1.0.0\n",
@@ -85,7 +90,9 @@ describe("parseSuiteTimeoutOption", () => {
 describe("runTest & formatTestReport", () => {
   it("runs preflight + grading engine and formats a passing 100/100 scorecard", async () => {
     const dir = await createScenarioDir();
-    const dockerClient = { checkDaemon: vi.fn().mockResolvedValue({ ok: true }) };
+    const dockerClient = {
+      checkDaemon: vi.fn().mockResolvedValue({ ok: true }),
+    };
     const composeClient = {
       checkCompose: vi.fn().mockResolvedValue({ ok: true }),
       runOneShot: vi.fn().mockResolvedValue({
@@ -124,11 +131,49 @@ describe("runTest & formatTestReport", () => {
     expect(formatted).toContain("Integrity: VERIFIED (2 files)");
     expect(formatted).toContain("[PASS]");
     expect(formatted).toContain("Score: 100 / 100 (100%) — PASSED");
+
+    const persisted = await loadLastReport(dir);
+    expect(persisted.ok).toBe(true);
+    if (persisted.ok) {
+      expect(persisted.report).toEqual(result.report);
+    }
+  });
+
+  it("skips persisting .grader/.last-report.json when persistReport is false", async () => {
+    const dir = await createScenarioDir();
+    const result = await runTest(
+      { dir },
+      {
+        dockerClient: { checkDaemon: vi.fn().mockResolvedValue({ ok: true }) },
+        composeClient: {
+          checkCompose: vi.fn().mockResolvedValue({ ok: true }),
+          runOneShot: vi.fn().mockResolvedValue({
+            ok: true,
+            exitCode: 0,
+            stdout: "# tests 1\n# pass 1\n# fail 0\n",
+            stderr: "",
+            timedOut: false,
+          }),
+        },
+        verifyIntegrity: vi.fn().mockResolvedValue({
+          ok: true,
+          status: "verified",
+          checkedFiles: 2,
+        }),
+        persistReport: false,
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    const persisted = await loadLastReport(dir);
+    expect(persisted.ok).toBe(false);
   });
 
   it("formats a tampered integrity failure clearly", async () => {
     const dir = await createScenarioDir();
-    const dockerClient = { checkDaemon: vi.fn().mockResolvedValue({ ok: true }) };
+    const dockerClient = {
+      checkDaemon: vi.fn().mockResolvedValue({ ok: true }),
+    };
     const composeClient = {
       checkCompose: vi.fn().mockResolvedValue({ ok: true }),
       runOneShot: vi.fn(),
@@ -143,7 +188,8 @@ describe("runTest & formatTestReport", () => {
           ok: false,
           status: "tampered",
           tamperedFiles: [".grader/task-1.test.mjs"],
-          message: "Sealed grading files were modified: .grader/task-1.test.mjs.",
+          message:
+            "Sealed grading files were modified: .grader/task-1.test.mjs.",
         }),
       },
     );
