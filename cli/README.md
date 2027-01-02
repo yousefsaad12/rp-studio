@@ -14,6 +14,7 @@ Candidate-facing, cross-platform CLI for inspecting, pulling, running, reproduci
 - `rps pull <slug> --stack <stack> [--version <semver>] [--dir <path>] [--registry <url>] [--no-pull] [--force]` — Pull a scenario image, atomically extract its clean starter workspace, and save an offline starter snapshot.
 - `rps diff [dir] [--stat] [--json]` — Show added/modified/deleted files and unified line diffs against the initial starter snapshot.
 - `rps reset [dir] [-y, --yes]` — Restore modified/deleted starter files, delete added files, and wipe runtime `*.db*` files (shows dry-run preview unless `--yes` is passed).
+- *In progress (Block 5):* `rps up`, `rps down`, `rps repro` (Docker Compose v2 adapter & loopback health poller ready; command wiring next).
 
 ## Quick Start (from repo root)
 

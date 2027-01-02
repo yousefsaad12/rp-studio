@@ -85,7 +85,7 @@ flowchart LR
 
 ---
 
-## 3. Current File Map (Block 4 Complete — `feat/cli-pull`)
+## 3. Current File Map (Block 5 Step 5A — `feat/cli-runtime`)
 
 ```text
 cli/
@@ -111,10 +111,12 @@ cli/
 │   │   ├── snapshot.ts           # .rp-studio/starter/ copy, snapshot.json save/load & change scan
 │   │   ├── diff.ts               # Unified patch generation (diff pkg) + binary/1 MiB guards
 │   │   └── reset.ts              # Workspace reset primitive (restore, prune added, wipe *.db*)
-│   ├── docker/                   # OS process runner, Docker client & hardened tar extractor
-│   │   ├── exec.ts               # Hardened OS process runner (PATH-only Windows exec, timeouts, 8 KB stderr)
-│   │   ├── errors.ts             # Pure Docker arg validation, ANSI-safe stderr summary, failure classifiers
+│   ├── docker/                   # OS process runner, Docker client, Compose adapter, health & tar
+│   │   ├── exec.ts               # Hardened OS process runner (PATH-only Windows exec, cwd, bounded streams)
+│   │   ├── errors.ts             # Pure Docker arg validation, ANSI sanitizer, shared failure/Ctrl+C classifiers
 │   │   ├── client.ts             # Thin DockerClient adapter (checkDaemon, imageExists, pullImage)
+│   │   ├── compose.ts            # Docker Compose v2 adapter (checkCompose, up, down, ps, logs, exec)
+│   │   ├── health.ts             # Pure loopback-only HTTP healthcheck poller with AbortSignal & crash hook
 │   │   ├── tar.ts                # Hardened tar v8 stream unpacker (zero Docker/process coupling)
 │   │   └── extract.ts            # Locked-down docker run --entrypoint tar + stream coordinator
 │   └── lib/                      # Pure zero-domain leaf helpers (never imports other src/ folders)
@@ -134,9 +136,11 @@ cli/
     │   ├── diff.test.ts          # Unified patch, binary skip, 1 MiB cap & --stat tests
     │   └── reset.test.ts         # Workspace reset, *.db* cleanup & symlink safety tests
     ├── docker/
-    │   ├── exec.test.ts          # Real child-process tests (ENOENT, 128 KB pipe cap, timeout kill)
+    │   ├── exec.test.ts          # Real child-process tests (ENOENT, 64–128 KB pipe caps, timeout kill)
     │   ├── errors.test.ts        # Validation, ANSI stripping, daemon-vs-not-found, Ctrl+C tests
     │   ├── client.test.ts        # Deterministic adapter tests via injected fake CommandExecutor
+    │   ├── compose.test.ts       # Compose v2 adapter tests (up/down/ps/logs/exec, port hints, -T)
+    │   ├── health.test.ts        # SSRF loopback checks, retry/timeout, fast crash & AbortSignal tests
     │   ├── tar.test.ts           # Tar-Slip, absolute path, symlink/hardlink/FIFO, tar-bomb tests
     │   └── extract.test.ts       # Docker args, stream piping, early abort kill, timeout tests
     └── helpers/
@@ -152,7 +156,7 @@ cli/
 | **Composition Root** | `src/index.ts` → `src/cli.ts` | Keeps `createProgram()` pure and testable in Vitest without `process.exit()` killing the test worker. |
 | **Command Registration** | `registerInfoCommand`, `registerPullCommand` | Keeps `src/cli.ts` ~30 lines even as Blocks 4–7 add `diff`, `reset`, `up`, `down`, `repro`, `test`, and `report`. |
 | **Result Pattern (Discriminated Unions)** | `LoadManifestResult`, `InfoResult`, `FetchScenarioResult`, `DockerClientResult`, `ImageExistsResult`, `ExtractWorkspaceResult`, `PullResult` | Makes invalid states unrepresentable and turns expected failures (missing file, bad YAML, invalid flag, daemon down, timeout, `Ctrl+C`) into typed values instead of uncaught exceptions. |
-| **Strategy / Adapter** | `ScenarioFetcher` (`src/workspace/fetcher.ts`) | Decouples `rps pull` from M1 registry string formatting so M2's `HttpScenarioFetcher` (NestJS catalog API + `@sha256:` digests) drops in without rewriting `commands/pull.ts`. |
+| **Strategy / Adapter** | `ScenarioFetcher` (`src/workspace/fetcher.ts`), `DockerClient` (`src/docker/client.ts`), `ComposeClient` (`src/docker/compose.ts`) | Decouples commands from raw registry URLs and Docker CLI flags, centralizes safety/error mapping in one place, and enables millisecond unit tests with fake executors. |
 | **Parse, Don't Validate + Compile-Time Exhaustiveness** | `workspace/fetcher.ts` (`STACK_PROFILE_MAP: Record<StackProfile, true>`) | Narrows raw CLI strings once at the boundary; fails TypeScript compilation automatically if `@rp-studio/shared` adds a new `StackProfile`. |
 | **Making Illegal States Unrepresentable** | `CommandExecOptions.mode` (`"capture-stderr" \| "inherit"`) | Prevents callers from passing unconsumed `stdout: "pipe"` combinations that deadlock the OS pipe buffer on chatty commands like `docker info`. |
 | **Injectable I/O Port** | `CommandExecutor` (`src/docker/client.ts`), `PullDependencies` (`src/commands/pull.ts`) | Allows deterministic millisecond unit tests for `ENOENT`, timeouts, `SIGINT`, and daemon errors without requiring Docker Desktop running. |
@@ -170,7 +174,8 @@ cli/
 |---|---|---|
 | `src/workspace/fetcher.ts` | Path traversal, CLI arg injection, OCI ref hijacking, prototype lookup bypass, silent empty `--version ""` | Reuses `slugSchema` & `versionSchema` (`!== undefined`), strict OCI host/port/path regex, `Object.prototype.hasOwnProperty` in `isStackProfile()`. |
 | `src/docker/exec.ts` | Command injection, Windows CWD binary hijacking, OS pipe deadlock, memory bloat, hung processes & zombie timers | `spawn(..., { shell: false })`, `resolveExecutable()` (`PATH`-only `.exe`), `stdio: ["ignore", "ignore", "pipe"]`, 8 KB bounded draining `stderr`, `SIGTERM → 2s → SIGKILL` with `.unref()` + `settled` guard, `windowsHide: true`. |
-| `src/docker/errors.ts` & `client.ts` | Defense-in-depth arg injection, terminal/log injection, daemon-down misclassified as missing image, `Ctrl+C` false failures | `validateImageRefArg()` with `JSON.stringify()`, ANSI/OSC-stripping `summarizeStderr()`, daemon-connection-first `isImageNotFoundResult()`, cross-platform `SIGINT`/`130`/`0xC000013A` `isPullCancelledResult()`. |
+| `src/docker/errors.ts` & `client.ts` | Defense-in-depth arg injection, terminal/log injection, daemon-down misclassified as missing image, `Ctrl+C` false failures | `validateImageRefArg()` with `JSON.stringify()`, ANSI/OSC-stripping `summarizeStderr()`, daemon-connection-first `isImageNotFoundResult()`, cross-platform `SIGINT`/`130`/`0xC000013A` `isInterruptedResult()`. |
+| `src/docker/compose.ts` & `health.ts` | SSRF via tampered `healthcheck.url`, host shell injection, parent-dir compose hijacking, Windows TTY & `0.0.0.0` errors, hung probes/leaked sockets, blind 30s startup waits | Loopback-only `validateHealthcheckUrl()`, `AbortSignal.any` + `response.body.cancel()` + `isAlive()` fast crash hook (`health.ts`), pinned `-f`/`--project-directory`, service name allow-list, `exec -T`, ANSI-stripped tail logs, port-conflict hints (`compose.ts`). |
 | `src/docker/tar.ts` & `extract.ts` | Arbitrary code execution during extract, silent network pull, Tar-Slip (`../`), symlink/hardlink/FIFO escape, tar bombs, stream/child-exit races | `docker run --rm --pull=never --network=none --read-only --entrypoint tar` (`extract.ts`), `tar` v8 `strict: true` + `preservePaths: false` + `onEntry` allow-list (`File`/`OldFile`/`Directory`) + `5,000` entry & `100 MiB` caps (`tar.ts`), immediate child `SIGTERM→SIGKILL` on abort. |
 | `src/workspace/staging.ts` & `commands/pull.ts` | Destructive overwrites, symlink/root/`cwd` clobbering, half-extracted broken folders, Windows/Linux `EXDEV` cross-device rename errors | `lstat` target checks (blocks symlinks, files, root, `cwd`/ancestors on `win32`/`darwin`/`linux`), fail-closed non-empty check (`--force` required), hidden sibling staging in `path.dirname(targetDir)`, post-extract `loadManifest()` + `saveStarterSnapshot()` before backup-swap commit with rollback on failure. |
 | `src/workspace/{walk,snapshot,diff,reset}.ts` & `commands/{diff,reset}.ts` | Tampered `snapshot.json` path traversal (`../../`), symlink escape, binary terminal corruption, 50 MB diff freeze, accidental data wipe, Windows `EBUSY` DB locks | Strict POSIX relative path validation + `resolveContainedPath()` containment (`walk.ts`), `withFileTypes` symlink safety, binary NUL-byte probe + 1 MiB cap (`diff.ts`), fail-closed `rps reset` preview requiring `--yes`, `*.db*` wipe with `EBUSY`/`EPERM` hint (`reset.ts`). |
@@ -190,6 +195,8 @@ cli/
   - [x] Step 3: `src/lib/utils.ts`, `src/workspace/staging.ts`, `src/commands/pull.ts`, `tests/workspace/staging.test.ts` (7), `tests/commands/pull.test.ts` (6), wired into `src/cli.ts` + 4-domain folder structure refactor — 79 total CLI tests passing.
   - [x] Step 4: `src/workspace/{walk,snapshot,reset}.ts` + `tests/workspace/{snapshot,reset}.test.ts` (7 tests) wired into `rps pull` — 86 total CLI tests passing.
   - [x] Step 5: `src/workspace/diff.ts`, `src/commands/{diff,reset}.ts` + paired tests (`diff.test.ts` 5, `commands/diff.test.ts` 3, `commands/reset.test.ts` 3, `cli.test.ts` +1 — 98 total CLI tests passing).
-- [ ] **Block 5 — `rps up`, `rps down`, `rps repro`**
+- [ ] **Block 5 — `rps up`, `rps down`, `rps repro`** *(in progress on `feat/cli-runtime`)*
+  - [x] Step 5A: `src/docker/{exec,errors,health,compose}.ts` + paired tests (`exec.test.ts` 7, `health.test.ts` 6, `compose.test.ts` 7 — 112 total CLI tests passing).
+  - [ ] Step 5B: `src/commands/{up,down,repro}.ts` + tests + `src/cli.ts` wiring.
 - [ ] **Block 6 — `rps test`**
 - [ ] **Block 7 — `rps report`, `rps hint`, `rps debrief`**

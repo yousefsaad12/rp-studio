@@ -28,6 +28,10 @@
 | **Dedicated `cli/tests/` Layout (Block 4)** | Keep `cli/src/` 100% production code and mirror test suites in `cli/tests/` (`tsconfig.json` has `noEmit: true` over `src` + `tests`; `tsconfig.build.json` sets `rootDir: src` → `dist`) | Slightly longer relative imports (`../../src/...`) in tests, in exchange for clean `src/` browsing and zero risk of leaking test files into `dist/`. |
 | **Windows `PATH`-Only Binary Resolution (Block 4)** | Resolve `docker.exe` strictly from absolute `process.env.PATH` directories on Windows (`resolveExecutable` in `src/docker/exec.ts`), returning `ENOENT` if absent rather than falling back to `cwd` | ~25 lines of platform-specific lookup logic shared across `exec.ts` and `extract.ts`, in exchange for blocking Windows `CreateProcess` CWD binary hijacking (rogue `./docker.exe` inside an untrusted folder) and avoiding `.cmd`/`.bat` `EINVAL` errors under `shell: false`. |
 | **Mutable Semver Tags in M1 vs. Digests in M2 (Block 4)** | Resolve `<registry>/<slug>:<stack>-<version>` in M1; upgrade `HttpScenarioFetcher` in M2 to resolve immutable `@sha256:` digests from the NestJS catalog API | M1 trusts the registry tag pointer (no backend API exists yet), in exchange for zero-server local pulls today and cryptographic image pinning as soon as M2 launches. |
+| **Detached `up -d` + Host Health Poll (Block 5)** | Boot container detached (`docker compose up -d --no-build`) and poll `manifest.healthcheck.url` from the host (`src/docker/health.ts`) instead of foreground attach or `compose up --wait` | ~120 lines of pure HTTP polling logic, in exchange for freeing the user's terminal for `rps repro`/`diff`/`test`, verifying real Windows/WSL2 host port-forwarding, fast crash detection (`isAlive`), and instant `Ctrl+C` cancellation. |
+| **Default `--no-build` on `rps up` (Block 5)** | Pass `--no-build` by default and require explicit `--build` to rebuild locally | Users editing `Dockerfile` must pass `--build`, in exchange for 2–3s startups from pre-built images instead of accidental 4-minute rebuilds. |
+| **Manifest-Free `rps down` (Block 5)** | Require only `docker-compose.yml` (not a valid `assessment.yaml`) for `rps down` | Slightly less metadata printed on teardown, in exchange for always letting a candidate stop containers even if they accidentally broke `assessment.yaml`. |
+| **Docker Compose v2 Adapter (`src/docker/compose.ts`, Block 5)** | Wrap `docker compose` behind `ComposeClient` using a single internal `runCompose()` helper + shared `classifyCommonFailure()` from `errors.ts` | Thin adapter layer (~200 lines), in exchange for pinned `-f`/`--project-directory`, zero host shell injection, ANSI-sanitized tail logs, port-conflict hints, and millisecond fake-executor unit tests. |
 
 ---
 
@@ -35,7 +39,7 @@
 
 - **Block 3 (Done):** `rp-studio info [dir] [--json] [--registry <url>]` — Load `[dir]/assessment.yaml` via `@rp-studio/shared` and display title, slug, version, difficulty, timebox, XP reward, stack details, healthcheck, commands, and Docker image ref.
 - **Block 4 (Done):** `rp-studio pull <slug> --stack=<stack>`, `rp-studio diff`, `rp-studio reset` — Download pre-built scenario image + extract starter workspace, diff edits, and reset cleanly.
-- **Block 5:** `rp-studio up`, `rp-studio down`, `rp-studio repro` — Manage Docker Compose lifecycle, wait for `/api/health`, and run the live reproduction script.
+- **Block 5 (In Progress):** `rp-studio up`, `rp-studio down`, `rp-studio repro` — Manage Docker Compose lifecycle, wait for `/api/health`, and run the live reproduction script.
 - **Block 6:** `rp-studio test` — Multi-runner local grader inside the container with integrity verification and timeout capture.
 - **Block 7:** `rp-studio report`, `rp-studio hint`, `rp-studio debrief` — Scorecard persistence, progressive hints, and post-attempt debrief.
 - **Milestone 2:** `rp-studio login`, `rp-studio submit` — Authenticate and sync verified score & XP online.
@@ -156,14 +160,64 @@ rps reset [dir] [options]
 
 ---
 
-## 6. Cross-Platform Support Matrix (Windows, macOS, Linux)
+## 6. Block 5 Contract (`rps up`, `rps down`, `rps repro`)
+
+### `rps up`
+
+```text
+rps up [dir] [options]
+```
+
+| Argument / Flag | Default | Description |
+|---|---|---|
+| `[dir]` | `.` | Path to a pulled scenario directory containing `assessment.yaml` and `docker-compose.yml` |
+| `--build` | `false` | Rebuild the scenario Docker image before starting (defaults to `--no-build` to boot fast from pulled image) |
+
+- Preflights Docker daemon (`docker info`) and Compose v2 (`docker compose version`), starts detached (`up -d --no-build` or `--build`), polls `manifest.healthcheck.url` (`http://localhost:3001/api/health`) until HTTP `2xx`, detects immediate container crashes via `isServiceRunning()`, tails sanitized logs on failure, and prints the ready React UI & API URLs.
+
+### `rps down`
+
+```text
+rps down [dir] [options]
+```
+
+| Argument / Flag | Default | Description |
+|---|---|---|
+| `[dir]` | `.` | Path to a pulled scenario directory containing `docker-compose.yml` |
+| `--volumes` | `false` | Also remove anonymous volumes (such as `/app/node_modules`) via `docker compose down -v` |
+
+- Runs `docker compose down --remove-orphans` (idempotent; does not require `assessment.yaml` to be valid so broken workspaces can always be stopped cleanly).
+
+### `rps repro`
+
+```text
+rps repro [dir]
+```
+
+- Loads `manifest.commands.repro`, verifies the `app` service is currently running (failing with `"Run rps up first"` if stopped), and streams `docker compose exec -T app sh -c <commands.repro>` directly to the terminal, forwarding the repro script's exact exit code (`0` = fixed, non-zero = bug reproduced).
+
+### Security & Cross-Platform Invariants (Block 5)
+- **SSRF Prevention (`src/docker/health.ts`):** `validateHealthcheckUrl()` allows only `http:`/`https:` on loopback hosts (`localhost`, `127.0.0.1`, `[::1]`) — blocking `file://`, cloud metadata (`169.254.169.254`), external hosts, and `0.0.0.0` (which fails on Windows `fetch`).
+- **Pinned Compose Project & Service Validation (`src/docker/compose.ts`):** Always passes `-f <dir>/docker-compose.yml --project-directory <dir>` (never walks up parent folders), validates service names against `/^[a-z0-9][a-z0-9_-]*$/i`, uses `shell: false` (zero host shell injection), and passes `-T` to `docker compose exec` so non-TTY Windows PowerShell pipes & CI never fail.
+- **Bounded Output Capture (`src/docker/exec.ts`):** Intent-based `"capture-output"` mode caps both `stdout` and `stderr` at `16 KiB` while continuously draining pipes; `getServiceLogs()` strips ANSI/OSC escapes before printing crash diagnostics.
+- **Socket & Signal Hygiene (`src/docker/health.ts`):** Cancels `response.body` on every probe (prevents Undici socket leaks), bounds each probe with `AbortSignal.any([signal, AbortSignal.timeout(...)])`, and cleans up temporary `SIGINT` listeners in `finally`.
+
+### Block 5 Step-by-Step Build Plan (In Progress — `feat/cli-runtime`)
+
+- [x] **Step 5A — Compose v2 Adapter & Health Poller (`src/docker/{exec,errors,health,compose}.ts` + `tests/docker/{exec,health,compose}.test.ts`):** Added `cwd` + bounded `"capture-output"` mode to `exec.ts`, generalized `classifyCommonFailure()` & `isInterruptedResult()` in `errors.ts`, built SSRF-safe `waitForHealth()` + `ComposeClient` adapter (112 total CLI tests passing).
+- [ ] **Step 5B — `rps up`, `rps down`, `rps repro` Commands (`src/commands/{up,down,repro}.ts` + tests + `src/cli.ts` wiring):** Wire all 3 commands, add unit & CLI tests, update docs, and open PR targeting `cli`.
+
+---
+
+## 7. Cross-Platform Support Matrix (Windows, macOS, Linux)
 
 | Concern | Windows (`win32`) | macOS (`darwin`) | Linux (`linux`) | Implementation |
 |---|---|---|---|---|
 | **Process Spawn** | `PATH`-only `.exe` lookup (blocks CWD hijack & `.cmd`/`.bat` `EINVAL`), `windowsHide: true` | Standard POSIX `execvp` | Standard POSIX `execvp` | `resolveExecutable()` + `spawn(..., { shell: false })` (`src/docker/exec.ts`) |
-| **Daemon & `Ctrl+C`** | Named pipe (`//./pipe/...`), `0xC000013A` exit code | Unix socket, `SIGINT` / `130` | `/var/run/docker.sock` (`permission denied`), `SIGINT` / `130` | `isImageNotFoundResult()` & `isPullCancelledResult()` (`src/docker/errors.ts`) |
+| **Daemon & `Ctrl+C`** | Named pipe (`//./pipe/...`), `0xC000013A` exit code | Unix socket, `SIGINT` / `130` | `/var/run/docker.sock` (`permission denied`), `SIGINT` / `130` | `isImageNotFoundResult()` & `isInterruptedResult()` (`src/docker/errors.ts`) |
+| **Compose & Health** | `-T` avoids PowerShell TTY errors; loopback-only `fetch` avoids `0.0.0.0` `ECONNREFUSED` and verifies WSL2 port relay | Identical Compose v2 + loopback `fetch` | Identical Compose v2 + loopback `fetch` | `createComposeClient()` (`src/docker/compose.ts`) & `waitForHealth()` (`src/docker/health.ts`) |
 | **Tar Extraction** | Avoids `bsdtar` vs Git Bash GNU `tar` conflicts, drive-letter host-parse bugs, and symlink `EPERM`; preserves Linux `LF` | Identical Node `tar` v8 behavior | `preserveOwner: false` ensures files belong to current user (never `root:root`) | `extractTarStream()` (`src/docker/tar.ts`) |
-| **Staging & Paths** | Same-drive sibling staging avoids `EXDEV`; case-insensitive `cwd` guard | Same-FS sibling staging; case-insensitive `cwd` guard (APFS) | Same-FS sibling staging avoids `/tmp` (`tmpfs`) → `/home` (`ext4`) `EXDEV`; case-sensitive `cwd` guard | `validateTargetDir()` & `withSiblingStage()` (`src/staging.ts`) |
+| **Staging & Paths** | Same-drive sibling staging avoids `EXDEV`; case-insensitive `cwd` guard | Same-FS sibling staging; case-insensitive `cwd` guard (APFS) | Same-FS sibling staging avoids `/tmp` (`tmpfs`) → `/home` (`ext4`) `EXDEV`; case-sensitive `cwd` guard | `validateTargetDir()` & `withSiblingStage()` (`src/workspace/staging.ts`) |
 | **CLI Bin Name** | `rps` / `rp-studio` avoids PowerShell's `rp -> Remove-ItemProperty` alias | `rps` / `rp-studio` | `rps` / `rp-studio` | `cli/package.json` |
 
 ### Known Platform Caveats

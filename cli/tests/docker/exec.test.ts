@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_CAPTURED_OUTPUT_BYTES,
   MAX_CAPTURED_STDERR_BYTES,
   resolveExecutable,
   spawnCommand,
@@ -75,5 +76,25 @@ describe("spawnCommand", () => {
 
     expect(result.timedOut).toBe(true);
     expect(result.exitCode).not.toBe(0);
+  });
+
+  it("captures bounded stdout and stderr in capture-output mode without deadlocking", async () => {
+    const script = [
+      "process.stdout.write('A'.repeat(64 * 1024));",
+      "process.stderr.write('B'.repeat(64 * 1024));",
+    ].join(" ");
+
+    const result = await spawnCommand(process.execPath, ["-e", script], {
+      mode: "capture-output",
+      timeoutMs: 5_000,
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(Buffer.byteLength(result.stdout ?? "", "utf8")).toBe(
+      MAX_CAPTURED_OUTPUT_BYTES,
+    );
+    expect(Buffer.byteLength(result.stderr, "utf8")).toBe(
+      MAX_CAPTURED_OUTPUT_BYTES,
+    );
   });
 });
