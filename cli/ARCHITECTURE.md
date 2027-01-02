@@ -28,6 +28,7 @@ flowchart LR
   UpCmd["commands/up.ts\n(runUp, formatUpSuccess)"]
   DownCmd["commands/down.ts\n(runDown, formatDownSuccess)"]
   ReproCmd["commands/repro.ts\n(runRepro)"]
+  TestCmd["commands/test.ts\n(runTest, formatTestReport)"]
 
   Staging["Atomic Staging\n(src/workspace/staging.ts)"]
   Snapshot["Starter Snapshot\n(src/workspace/snapshot.ts)"]
@@ -35,6 +36,9 @@ flowchart LR
   ResetEngine["Workspace Reset\n(src/workspace/reset.ts)"]
   Manifest["Manifest Loader\n(src/workspace/manifest.ts)"]
   Fetcher["ScenarioFetcher\n(src/workspace/fetcher.ts)"]
+  GraderEngine["Multi-Runner Grader\n(src/grader/engine.ts)"]
+  Integrity["Integrity Verifier\n(src/grader/integrity.ts)"]
+  Runners["5-Runner Adapters\n(src/grader/runners.ts, parsers.ts)"]
   DockerClient["Docker CLI Client\n(src/docker/client.ts)"]
   ComposeClient["Docker Compose v2\n(src/docker/compose.ts)"]
   Preflight["Compose Preflight\n(src/docker/preflight.ts)"]
@@ -51,6 +55,7 @@ flowchart LR
   CLI --> UpCmd
   CLI --> DownCmd
   CLI --> ReproCmd
+  CLI --> TestCmd
 
   InfoCmd --> Manifest
   InfoCmd --> Lib
@@ -77,6 +82,13 @@ flowchart LR
   ReproCmd --> Preflight
   ReproCmd --> ComposeClient
   ReproCmd --> Lib
+  TestCmd --> Manifest
+  TestCmd --> Preflight
+  TestCmd --> GraderEngine
+  TestCmd --> Lib
+  GraderEngine --> Integrity
+  GraderEngine --> Runners
+  GraderEngine --> ComposeClient
   Preflight --> DockerClient
   Preflight --> ComposeClient
   ComposeClient --> Exec
@@ -112,7 +124,7 @@ flowchart LR
 
 ---
 
-## 3. Current File Map (Block 5 Complete — `feat/cli-runtime`)
+## 3. Current File Map (Block 6 Complete — `feat/cli-grader`)
 
 ```text
 cli/
@@ -122,7 +134,7 @@ cli/
 ├── README.md                     # Concise quick-start entrypoint (auto-rendered on GitHub)
 ├── SPEC.md                       # Command contracts, Mini-ADRs, and security invariants
 ├── ARCHITECTURE.md               # This file (structure, patterns, security map & build log)
-├── src/                          # 100% production code (2 entrypoints + 4 domain folders)
+├── src/                          # 100% production code (2 entrypoints + 5 domain folders)
 │   ├── index.ts                  # Executable entrypoint (#!/usr/bin/env node -> parseAsync)
 │   ├── cli.ts                    # createProgram() + runtime package.json version loader
 │   ├── commands/                 # User-facing CLI commands (1 file per command)
@@ -132,7 +144,14 @@ cli/
 │   │   ├── reset.ts              # runReset(), formatResetSuccess(), registerResetCommand()
 │   │   ├── up.ts                 # runUp(), formatUpSuccess(), registerUpCommand()
 │   │   ├── down.ts               # runDown(), formatDownSuccess(), registerDownCommand()
-│   │   └── repro.ts              # runRepro(), registerReproCommand()
+│   │   ├── repro.ts              # runRepro(), registerReproCommand()
+│   │   └── test.ts               # runTest(), formatTestReport(), registerTestCommand()
+│   ├── grader/                   # Multi-runner local grader & sealed test integrity verification
+│   │   ├── types.ts              # GraderReport, SuiteResult, IntegrityCheckResult, GraderTestRunner
+│   │   ├── integrity.ts          # Fail-closed .grader/.integrity.json SHA-256 + optional blueprint check
+│   │   ├── parsers.ts            # Pure TAP, Jest/Vitest JSON, dotnet-test, Go NDJSON & status classifier
+│   │   ├── runners.ts            # Compile-time exhaustive 5-runner Strategy adapters & timeout wrappers
+│   │   └── engine.ts             # Suite discovery, isolated ephemeral execution & 100-pt scoring
 │   ├── workspace/                # Scenario resolution, manifest loading, staging, snapshots & diff
 │   │   ├── fetcher.ts            # ScenarioFetcher interface + M1 RegistryScenarioFetcher
 │   │   ├── manifest.ts           # I/O: reads & validates assessment.yaml (Result pattern)
@@ -163,7 +182,12 @@ cli/
     │   ├── reset.test.ts         # rps reset confirmation guard, --yes reset & diff-empty tests
     │   ├── up.test.ts            # rps up flow, pre-Docker SSRF block, crash tail logs & Ctrl+C tests
     │   ├── down.test.ts          # rps down manifest-free teardown & --volumes tests
-    │   └── repro.test.ts         # rps repro not-running guard, exit-code forwarding & Ctrl+C tests
+    │   ├── repro.test.ts         # rps repro not-running guard, exit-code forwarding & Ctrl+C tests
+    │   └── test.test.ts          # rps test timeout validation, scorecard formatting & tampered guard
+    ├── grader/
+    │   ├── integrity.test.ts     # Fail-closed SHA-256, traversal, missing/corrupt & blueprint tests
+    │   ├── runners.test.ts       # All 5 runner command builders, shell-injection & parser tests
+    │   └── engine.test.ts        # Weights, fail-closed tampered skip, pass/fail/crash/timeout scoring
     ├── workspace/
     │   ├── fetcher.test.ts       # Unit + security boundary tests for slug/stack/version/registry
     │   ├── staging.test.ts       # Target dir guards + atomic sibling staging/swap tests
@@ -212,6 +236,7 @@ cli/
 | `src/docker/exec.ts` | Command injection, Windows CWD binary hijacking, OS pipe deadlock, memory bloat, hung processes & zombie timers | `spawn(..., { shell: false })`, `resolveExecutable()` (`PATH`-only `.exe`), `stdio: ["ignore", "ignore", "pipe"]`, 8 KB bounded draining `stderr`, `SIGTERM → 2s → SIGKILL` with `.unref()` + `settled` guard, `windowsHide: true`. |
 | `src/docker/errors.ts` & `client.ts` | Defense-in-depth arg injection, terminal/log injection, daemon-down misclassified as missing image, `Ctrl+C` false failures | `validateImageRefArg()` with `JSON.stringify()`, ANSI/OSC-stripping `summarizeStderr()`, daemon-connection-first `isImageNotFoundResult()`, cross-platform `SIGINT`/`130`/`0xC000013A` `isInterruptedResult()`. |
 | `src/docker/{compose,preflight,health}.ts` & `commands/up.ts` | SSRF via tampered `healthcheck.url`, host shell injection, symlink/parent-dir compose hijacking, Windows TTY & `0.0.0.0` errors, hung probes/leaked sockets, blind 30s startup waits | Pre-Docker loopback-only `validateHealthcheckUrl()`, `lstat` compose-file check (`preflight.ts`), `AbortSignal.any` + `response.body.cancel()` + `isAlive()` fast crash hook (`health.ts`), pinned `-f`/`--project-directory`, service name allow-list, `exec -T`, ANSI-stripped tail logs, port-conflict hints (`compose.ts`), `SIGINT` cleanup in `finally` (`up.ts`). |
+| `src/grader/{integrity,parsers,runners,engine}.ts` & `commands/test.ts` | Tampered grading tests, `.integrity.json` path traversal/symlinks, shell injection via suite filenames, zombie container processes on hang, 500 MB log floods | Fail-closed SHA-256 + `lstat` integrity check (`integrity.ts`), strict `/^[a-zA-Z0-9._/-]+$/` target allow-list (`runners.ts`), isolated `docker compose run --rm --no-deps --no-ports -T` + double timeout (`timeout -k 2` + host timeout) + 64 KiB bounded output (`compose.ts`, `engine.ts`). |
 | `src/docker/tar.ts` & `extract.ts` | Arbitrary code execution during extract, silent network pull, Tar-Slip (`../`), symlink/hardlink/FIFO escape, tar bombs, stream/child-exit races | `docker run --rm --pull=never --network=none --read-only --entrypoint tar` (`extract.ts`), `tar` v8 `strict: true` + `preservePaths: false` + `onEntry` allow-list (`File`/`OldFile`/`Directory`) + `5,000` entry & `100 MiB` caps (`tar.ts`), immediate child `SIGTERM→SIGKILL` on abort. |
 | `src/workspace/staging.ts` & `commands/pull.ts` | Destructive overwrites, symlink/root/`cwd` clobbering, half-extracted broken folders, Windows/Linux `EXDEV` cross-device rename errors | `lstat` target checks (blocks symlinks, files, root, `cwd`/ancestors on `win32`/`darwin`/`linux`), fail-closed non-empty check (`--force` required), hidden sibling staging in `path.dirname(targetDir)`, post-extract `loadManifest()` + `saveStarterSnapshot()` before backup-swap commit with rollback on failure. |
 | `src/workspace/{walk,snapshot,diff,reset}.ts` & `commands/{diff,reset}.ts` | Tampered `snapshot.json` path traversal (`../../`), symlink escape, binary terminal corruption, 50 MB diff freeze, accidental data wipe, Windows `EBUSY` DB locks | Strict POSIX relative path validation + `resolveContainedPath()` containment (`walk.ts`), `withFileTypes` symlink safety, binary NUL-byte probe + 1 MiB cap (`diff.ts`), fail-closed `rps reset` preview requiring `--yes`, `*.db*` wipe with `EBUSY`/`EPERM` hint (`reset.ts`). |
@@ -234,5 +259,8 @@ cli/
 - [x] **Block 5 — `rps up`, `rps down`, `rps repro`** *(complete on `feat/cli-runtime`)*
   - [x] Step 5A: `src/docker/{exec,errors,health,compose,preflight}.ts`, `src/lib/stage.ts` + paired tests.
   - [x] Step 5B: `src/commands/{up,down,repro}.ts` + paired tests (`up.test.ts` 5, `down.test.ts` 4, `repro.test.ts` 4 — 131 total CLI tests passing).
-- [ ] **Block 6 — `rps test`**
+- [x] **Block 6 — `rps test`** *(complete on `feat/cli-grader`)*
+  - [x] Step 6A: `src/grader/{types,integrity}.ts` + `tests/grader/integrity.test.ts` (6 tests).
+  - [x] Step 6B: `src/grader/{parsers,runners}.ts` + `tests/grader/runners.test.ts` (7 tests).
+  - [x] Step 6C: `compose.runOneShot`, `src/grader/engine.ts`, `src/commands/test.ts`, `src/cli.ts` + paired tests (`compose.test.ts` +1, `engine.test.ts` 4, `test.test.ts` 3 — 152 total CLI tests passing).
 - [ ] **Block 7 — `rps report`, `rps hint`, `rps debrief`**

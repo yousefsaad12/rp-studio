@@ -195,4 +195,50 @@ describe("createComposeClient", () => {
       expect(cancelled.kind).toBe("cancelled");
     }
   });
+
+  it("runOneShot runs isolated ephemeral container (--rm --no-deps --no-ports -T) and returns test exit codes directly", async () => {
+    const exec = vi.fn<CommandExecutor>().mockResolvedValue(
+      makeExecResult({
+        exitCode: 1,
+        stdout: "# tests 2\n# pass 1\n# fail 1\n",
+      }),
+    );
+    const client = createComposeClient(exec);
+
+    const res = await client.runOneShot(
+      projectDir,
+      "app",
+      "timeout -k 2 30 node --test .grader/task-1.test.mjs",
+      30_000,
+    );
+
+    expect(res).toEqual({
+      ok: true,
+      exitCode: 1,
+      stdout: "# tests 2\n# pass 1\n# fail 1\n",
+      stderr: "",
+      timedOut: false,
+    });
+    expect(exec).toHaveBeenCalledWith(
+      "docker",
+      [
+        ...buildComposeBaseArgs(projectDir),
+        "run",
+        "--rm",
+        "--no-deps",
+        "--no-ports",
+        "-T",
+        "app",
+        "sh",
+        "-c",
+        "timeout -k 2 30 node --test .grader/task-1.test.mjs",
+      ],
+      expect.objectContaining({
+        mode: "capture-output",
+        timeoutMs: 35_000,
+        cwd: projectDir,
+        maxOutputBytes: 65_536,
+      }),
+    );
+  });
 });
