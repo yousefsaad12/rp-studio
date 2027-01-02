@@ -23,9 +23,13 @@ flowchart LR
 
   InfoCmd["commands/info.ts\n(runInfo, formatScenarioInfo)"]
   PullCmd["commands/pull.ts\n(runPull, formatPullSuccess)"]
+  DiffCmd["commands/diff.ts\n(runDiff, formatDiffOutput)"]
+  ResetCmd["commands/reset.ts\n(runReset, formatResetSuccess)"]
 
   Staging["Atomic Staging\n(src/workspace/staging.ts)"]
   Snapshot["Starter Snapshot\n(src/workspace/snapshot.ts)"]
+  DiffEngine["Unified Diff\n(src/workspace/diff.ts)"]
+  ResetEngine["Workspace Reset\n(src/workspace/reset.ts)"]
   Manifest["Manifest Loader\n(src/workspace/manifest.ts)"]
   Fetcher["ScenarioFetcher\n(src/workspace/fetcher.ts)"]
   DockerClient["Docker CLI Client\n(src/docker/client.ts)"]
@@ -36,6 +40,8 @@ flowchart LR
   Entry --> CLI
   CLI --> InfoCmd
   CLI --> PullCmd
+  CLI --> DiffCmd
+  CLI --> ResetCmd
 
   InfoCmd --> Manifest
   InfoCmd --> Lib
@@ -49,6 +55,11 @@ flowchart LR
   PullCmd --> Staging
   PullCmd --> Snapshot
   PullCmd --> Manifest
+  DiffCmd --> DiffEngine
+  ResetCmd --> ResetEngine
+  ResetCmd --> Snapshot
+  DiffEngine --> Snapshot
+  ResetEngine --> Snapshot
   Staging --> Lib
   Snapshot --> Lib
   DockerExtract --> TarUnpack["Tar Stream Unpacker\n(src/docker/tar.ts)"]
@@ -74,7 +85,7 @@ flowchart LR
 
 ---
 
-## 3. Current File Map (Block 4 — In Progress on `feat/cli-pull`)
+## 3. Current File Map (Block 4 Complete — `feat/cli-pull`)
 
 ```text
 cli/
@@ -89,13 +100,16 @@ cli/
 │   ├── cli.ts                    # createProgram() + runtime package.json version loader
 │   ├── commands/                 # User-facing CLI commands (1 file per command)
 │   │   ├── info.ts               # runInfo(), formatScenarioInfo(), registerInfoCommand()
-│   │   └── pull.ts               # runPull(), formatPullSuccess(), registerPullCommand()
-│   ├── workspace/                # Scenario resolution, manifest loading, staging & snapshots
+│   │   ├── pull.ts               # runPull(), formatPullSuccess(), registerPullCommand()
+│   │   ├── diff.ts               # runDiff(), formatDiffOutput(), registerDiffCommand()
+│   │   └── reset.ts              # runReset(), formatResetSuccess(), registerResetCommand()
+│   ├── workspace/                # Scenario resolution, manifest loading, staging, snapshots & diff
 │   │   ├── fetcher.ts            # ScenarioFetcher interface + M1 RegistryScenarioFetcher
 │   │   ├── manifest.ts           # I/O: reads & validates assessment.yaml (Result pattern)
 │   │   ├── staging.ts            # Target dir guard + Execute-Around withSiblingStage() transaction
 │   │   ├── walk.ts               # Workspace file walker, ignore rules, path containment & SHA-256
 │   │   ├── snapshot.ts           # .rp-studio/starter/ copy, snapshot.json save/load & change scan
+│   │   ├── diff.ts               # Unified patch generation (diff pkg) + binary/1 MiB guards
 │   │   └── reset.ts              # Workspace reset primitive (restore, prune added, wipe *.db*)
 │   ├── docker/                   # OS process runner, Docker client & hardened tar extractor
 │   │   ├── exec.ts               # Hardened OS process runner (PATH-only Windows exec, timeouts, 8 KB stderr)
@@ -110,11 +124,14 @@ cli/
     ├── cli.test.ts               # CLI integration tests (--version, --help, --json, exitCode)
     ├── commands/
     │   ├── info.test.ts          # Unit + temp-dir integration tests for info
-    │   └── pull.test.ts          # End-to-end pull orchestration, --no-pull, --force rollback tests
+    │   ├── pull.test.ts          # End-to-end pull orchestration, --no-pull, --force rollback tests
+    │   ├── diff.test.ts          # rps diff formatting, --stat, and missing-snapshot tests
+    │   └── reset.test.ts         # rps reset confirmation guard, --yes reset & diff-empty tests
     ├── workspace/
     │   ├── fetcher.test.ts       # Unit + security boundary tests for slug/stack/version/registry
     │   ├── staging.test.ts       # Target dir guards + atomic sibling staging/swap tests
     │   ├── snapshot.test.ts      # Snapshot save/load, change scan & traversal guard tests
+    │   ├── diff.test.ts          # Unified patch, binary skip, 1 MiB cap & --stat tests
     │   └── reset.test.ts         # Workspace reset, *.db* cleanup & symlink safety tests
     ├── docker/
     │   ├── exec.test.ts          # Real child-process tests (ENOENT, 128 KB pipe cap, timeout kill)
@@ -156,7 +173,7 @@ cli/
 | `src/docker/errors.ts` & `client.ts` | Defense-in-depth arg injection, terminal/log injection, daemon-down misclassified as missing image, `Ctrl+C` false failures | `validateImageRefArg()` with `JSON.stringify()`, ANSI/OSC-stripping `summarizeStderr()`, daemon-connection-first `isImageNotFoundResult()`, cross-platform `SIGINT`/`130`/`0xC000013A` `isPullCancelledResult()`. |
 | `src/docker/tar.ts` & `extract.ts` | Arbitrary code execution during extract, silent network pull, Tar-Slip (`../`), symlink/hardlink/FIFO escape, tar bombs, stream/child-exit races | `docker run --rm --pull=never --network=none --read-only --entrypoint tar` (`extract.ts`), `tar` v8 `strict: true` + `preservePaths: false` + `onEntry` allow-list (`File`/`OldFile`/`Directory`) + `5,000` entry & `100 MiB` caps (`tar.ts`), immediate child `SIGTERM→SIGKILL` on abort. |
 | `src/workspace/staging.ts` & `commands/pull.ts` | Destructive overwrites, symlink/root/`cwd` clobbering, half-extracted broken folders, Windows/Linux `EXDEV` cross-device rename errors | `lstat` target checks (blocks symlinks, files, root, `cwd`/ancestors on `win32`/`darwin`/`linux`), fail-closed non-empty check (`--force` required), hidden sibling staging in `path.dirname(targetDir)`, post-extract `loadManifest()` + `saveStarterSnapshot()` before backup-swap commit with rollback on failure. |
-| `src/workspace/{walk,snapshot,reset}.ts` | Tampered `snapshot.json` path traversal (`../../`), symlink escape on scan/reset, Windows `EBUSY` DB locks, `.git/` clobbering | Strict POSIX relative path validation + `resolveContainedPath()` containment checks (`walk.ts`), `withFileTypes` symlink skip/safe-unlink, ignores `.git`/`node_modules`/build dirs, pre-flight backup verification + `*.db*` wipe on reset with actionable `EBUSY`/`EPERM` message (`reset.ts`). |
+| `src/workspace/{walk,snapshot,diff,reset}.ts` & `commands/{diff,reset}.ts` | Tampered `snapshot.json` path traversal (`../../`), symlink escape, binary terminal corruption, 50 MB diff freeze, accidental data wipe, Windows `EBUSY` DB locks | Strict POSIX relative path validation + `resolveContainedPath()` containment (`walk.ts`), `withFileTypes` symlink safety, binary NUL-byte probe + 1 MiB cap (`diff.ts`), fail-closed `rps reset` preview requiring `--yes`, `*.db*` wipe with `EBUSY`/`EPERM` hint (`reset.ts`). |
 
 ---
 
@@ -166,13 +183,13 @@ cli/
   - [x] Step 1: Package scaffold (`package.json`, `tsconfig*.json`, `SPEC.md`), `createProgram()` with dynamic version + typo suggestions, executable `src/index.ts`, and `src/cli.test.ts`.
   - [x] Step 2: `src/manifest.ts` (Result-pattern loader + `ENOENT` narrowing + bulleted schema formatter) and `src/commands/info.ts` (`runInfo`, `formatScenarioInfo`, `registerInfoCommand`).
   - [x] Step 3: Temp-dir Vitest suite (`src/commands/info.test.ts` + `src/cli.test.ts`), live verification on `scenarios/clinic-appointment-hardening`, `cli/README.md`, and `cli/ARCHITECTURE.md`.
-- [ ] **Block 4 — `rps pull`, `rps diff`, `rps reset`** *(in progress on `feat/cli-pull`)*
+- [x] **Block 4 — `rps pull`, `rps diff`, `rps reset`** *(complete on `feat/cli-pull`)*
   - [x] Step 1: `src/constants.ts`, `src/fetcher.ts`, `src/fetcher.test.ts` (10 tests passing).
   - [x] Step 2A: `src/docker/exec.ts`, `src/docker/errors.ts`, `src/docker/client.ts` + paired tests (`exec.test.ts` 6, `errors.test.ts` 12, `client.test.ts` 12 — 52 total CLI tests passing).
   - [x] Step 2B: `src/docker/tar.ts` + `src/docker/extract.ts` + dedicated `cli/tests/` layout (`tar.test.ts` 6, `extract.test.ts` 7 — 65 total CLI tests passing).
   - [x] Step 3: `src/lib/utils.ts`, `src/workspace/staging.ts`, `src/commands/pull.ts`, `tests/workspace/staging.test.ts` (7), `tests/commands/pull.test.ts` (6), wired into `src/cli.ts` + 4-domain folder structure refactor — 79 total CLI tests passing.
   - [x] Step 4: `src/workspace/{walk,snapshot,reset}.ts` + `tests/workspace/{snapshot,reset}.test.ts` (7 tests) wired into `rps pull` — 86 total CLI tests passing.
-  - [ ] Step 5: `src/commands/diff.ts` + `src/commands/reset.ts` + final docs & PR into `cli`.
+  - [x] Step 5: `src/workspace/diff.ts`, `src/commands/{diff,reset}.ts` + paired tests (`diff.test.ts` 5, `commands/diff.test.ts` 3, `commands/reset.test.ts` 3, `cli.test.ts` +1 — 98 total CLI tests passing).
 - [ ] **Block 5 — `rps up`, `rps down`, `rps repro`**
 - [ ] **Block 6 — `rps test`**
 - [ ] **Block 7 — `rps report`, `rps hint`, `rps debrief`**

@@ -113,6 +113,33 @@ describe("rps CLI", () => {
     expect(stdout).toContain("--force");
   });
 
+  it("displays expected flags in diff --help and reset --help", async () => {
+    for (const [subcmd, expectedFlags] of [
+      ["diff", ["[dir]", "--stat", "--json"]],
+      ["reset", ["[dir]", "-y, --yes"]],
+    ] as const) {
+      let stdout = "";
+      const program = createProgram();
+      for (const cmd of [program, ...program.commands]) {
+        cmd.exitOverride();
+        cmd.configureOutput({
+          writeOut: (str) => {
+            stdout += str;
+          },
+          writeErr: () => {},
+        });
+      }
+
+      await expect(
+        program.parseAsync(["node", "rps", subcmd, "--help"]),
+      ).rejects.toThrow("(outputHelp)");
+
+      for (const flag of expectedFlags) {
+        expect(stdout).toContain(flag);
+      }
+    }
+  });
+
   it("prints clean JSON to stdout when --json is passed", async () => {
     const dir = await createTempDir();
     await writeFile(path.join(dir, "assessment.yaml"), VALID_YAML, "utf8");

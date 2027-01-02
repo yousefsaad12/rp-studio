@@ -193,6 +193,9 @@ importers:
       commander:
         specifier: ^13.1.0
         version: 13.1.0
+      diff:
+        specifier: ^10.0.1
+        version: 10.0.1
       tar:
         specifier: ^8.2.3
         version: 8.2.3
@@ -534,6 +537,9 @@ packages:
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
+
+  diff@10.0.1:
+    resolution: {integrity: sha512-fWUzbsVHDNoW/++dd0s3nrRiidk2uU12VJYV+km5D1KrDmYeBytG2aNcdHQqB/M2dHGBtrKAV2/sFVCvk1392w==}
 
   es-module-lexer@2.3.2:
     resolution: {integrity: sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==}
@@ -954,6 +960,8 @@ snapshots:
   commander@13.1.0: {}
 
   detect-libc@2.1.2: {}
+
+  diff@10.0.1: {}
 
   es-module-lexer@2.3.2: {}
 

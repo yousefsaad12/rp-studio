@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { Command } from "commander";
+import { registerDiffCommand } from "./commands/diff.js";
 import { registerInfoCommand } from "./commands/info.js";
 import { registerPullCommand } from "./commands/pull.js";
+import { registerResetCommand } from "./commands/reset.js";
 
 function getCliVersion(): string {
   const pkgUrl = new URL("../package.json", import.meta.url);
@@ -29,5 +31,7 @@ export function createProgram(): Command {
 
   registerInfoCommand(cmd);
   registerPullCommand(cmd);
+  registerDiffCommand(cmd);
+  registerResetCommand(cmd);
   return cmd;
 }

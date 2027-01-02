@@ -34,7 +34,7 @@
 ## 2. Planned Candidate Commands
 
 - **Block 3 (Done):** `rp-studio info [dir] [--json] [--registry <url>]` — Load `[dir]/assessment.yaml` via `@rp-studio/shared` and display title, slug, version, difficulty, timebox, XP reward, stack details, healthcheck, commands, and Docker image ref.
-- **Block 4 (In Progress):** `rp-studio pull <slug> --stack=<stack>`, `rp-studio diff`, `rp-studio reset` — Download pre-built scenario image + extract starter workspace, diff edits, and reset cleanly.
+- **Block 4 (Done):** `rp-studio pull <slug> --stack=<stack>`, `rp-studio diff`, `rp-studio reset` — Download pre-built scenario image + extract starter workspace, diff edits, and reset cleanly.
 - **Block 5:** `rp-studio up`, `rp-studio down`, `rp-studio repro` — Manage Docker Compose lifecycle, wait for `/api/health`, and run the live reproduction script.
 - **Block 6:** `rp-studio test` — Multi-runner local grader inside the container with integrity verification and timeout capture.
 - **Block 7:** `rp-studio report`, `rp-studio hint`, `rp-studio debrief` — Scorecard persistence, progressive hints, and post-attempt debrief.
@@ -90,6 +90,33 @@ rps pull <slug> --stack <stack> [options]
 - `0` — Image ready, starter workspace extracted, `assessment.yaml` verified, and starter snapshot saved.
 - `1` — Invalid inputs (`slug`/`stack`/`version`/`registry`), non-empty target directory without `--force`, Docker unavailable, pull/extract failure, or missing/invalid extracted `assessment.yaml`.
 
+### `rps diff`
+
+```text
+rps diff [dir] [options]
+```
+
+| Argument / Flag | Default | Description |
+|---|---|---|
+| `[dir]` | `.` | Path to a pulled scenario directory containing `.rp-studio/snapshot.json` |
+| `--stat` | `false` | Show only the changed file summary (`A` / `M` / `D` + counts) without unified patches |
+| `--json` | `false` | Print structured diff payload (`{ dir, changes, totalChanges, files }`) as JSON |
+
+- Skips patches cleanly for binary files (NUL-byte probe in first 8 KB) and files exceeding `1 MiB` (`MAX_DIFF_FILE_BYTES`).
+
+### `rps reset`
+
+```text
+rps reset [dir] [options]
+```
+
+| Argument / Flag | Default | Description |
+|---|---|---|
+| `[dir]` | `.` | Path to a pulled scenario directory containing `.rp-studio/snapshot.json` |
+| `-y, --yes` | `false` | Confirm overwriting local edits, deleting added files, and wiping runtime `*.db*` files |
+
+- **Fail-closed confirmation:** If the workspace has edits or runtime `*.db*` files and `--yes` is omitted, prints a dry-run preview of all affected files and exits `1` without mutating disk. If already clean, prints confirmation and exits `0`.
+
 ### Security, Reliability & Cross-Platform Invariants (`rps pull`)
 
 #### 1. Input & Execution Security
@@ -115,7 +142,7 @@ rps pull <slug> --stack <stack> [options]
 - **Archive Security (Step 2B):** Node's `tar` v8 (`extract` with `strict: true`, `preservePaths: false`, `preserveOwner: false`) runs an `onEntry` gate before any byte touches disk: blocks NUL bytes, POSIX/Windows absolute paths, and `..` Tar-Slip segments; enforces a strict entry allow-list (`File`, `OldFile`, `Directory` only — rejecting `SymbolicLink`, `Link`, devices, and FIFOs loudly instead of silently skipping); caps total entries (`5,000`) and extracted bytes (`100 MiB`); coordinates child exit + stream abort (immediately killing the child on security abort so pipes never hang); rejects empty extractions (`0` files); and preserves Linux `LF` line endings across bind mounts.
 - **Crash-Safe Sibling Staging (Step 3):** `withSiblingStage()` (`src/staging.ts`) extracts into a hidden `.rp-studio-pull-*` folder in `path.dirname(targetDir)` (same drive/filesystem as `targetDir`, avoiding Windows and Linux `EXDEV: cross-device link not permitted` errors from `os.tmpdir()`), validates `assessment.yaml` **before** touching `targetDir`, commits via atomic rename (or backup-and-swap with rollback under `--force`), blocks root/`cwd`/ancestor/symlink/file targets (case-insensitively on `win32` and `darwin`), and cleans up in `finally` on any failure.
 
-### Block 4 Step-by-Step Build Plan (In Progress — `feat/cli-pull`)
+### Block 4 Step-by-Step Build Plan (Completed — `feat/cli-pull`)
 
 - [x] **Step 1 — `ScenarioFetcher` (`src/constants.ts`, `src/fetcher.ts`, `tests/fetcher.test.ts`):** Pure input validation (`slug`, `stack`, `version`, `registry`) + `ScenarioFetcher` interface + M1 `RegistryScenarioFetcher`.
 - [x] **Step 2A — Docker CLI Client (`src/docker/exec.ts`, `src/docker/errors.ts`, `src/docker/client.ts` + paired tests):**
@@ -125,7 +152,7 @@ rps pull <slug> --stack <stack> [options]
 - [x] **Step 2B — Workspace Tar Extractor (`src/docker/tar.ts`, `src/docker/extract.ts` + `tests/docker/{tar,extract}.test.ts`):** Locked-down `docker run --rm --pull=never --network=none --read-only --entrypoint tar` + `tar` v8 `extractTarStream` with strict `File`/`OldFile`/`Directory` allow-list, Tar-Slip/absolute path guards, `5,000` entry & `100 MiB` caps, early-abort child kill, and 13 real tar/process tests (all CLI tests moved cleanly to `cli/tests/`).
 - [x] **Step 3 — `rps pull` Command (`src/lib/utils.ts`, `src/workspace/staging.ts`, `src/commands/pull.ts` + `tests/workspace/staging.test.ts`, `tests/commands/pull.test.ts`):** Fail-closed target dir guard (`--force`, blocks root/`cwd`/symlinks/files), Execute-Around `withSiblingStage()` with backup-swap rollback (`EXDEV`-safe), `assertOk` narrowing in `runPull()`, post-extract `loadManifest`, wired into `src/cli.ts`, organized into 4 domain folders.
 - [x] **Step 4 — Starter Snapshot Engine (`src/workspace/{walk,snapshot,reset}.ts` + `tests/workspace/{snapshot,reset}.test.ts`):** `.rp-studio/starter/` copy + SHA-256 `.rp-studio/snapshot.json` (ignoring `.git`, `node_modules`, build dirs, `*.db*`), strict traversal/symlink guards, `scanWorkspaceChanges()`, `resetWorkspace()` (restores files, removes added files & empty dirs, wipes `*.db*` with `EBUSY` hint), wired as 1 line inside `rps pull`'s `withSiblingStage()`.
-- [ ] **Step 5 — `rps diff` & `rps reset` Commands + Docs:** Wire commands into `src/cli.ts`, run full E2E verification, update `README.md`, `ARCHITECTURE.md`, and `SPEC.md`.
+- [x] **Step 5 — `rps diff` & `rps reset` Commands (`src/workspace/diff.ts`, `src/commands/{diff,reset}.ts` + `tests/workspace/diff.test.ts`, `tests/commands/{diff,reset}.test.ts`):** Unified diffs via `diff` (`createTwoFilesPatch`) with binary/1 MiB guards, `--stat`/`--json` modes, fail-closed `rps reset` preview requiring `--yes`, wired into `src/cli.ts`, full monorepo build & tests passing.
 
 ---
 
