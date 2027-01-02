@@ -120,6 +120,12 @@ describe("runPull", () => {
     expect(
       await readFile(path.join(expectedDir, "task.md"), "utf8"),
     ).toBe("# Task\n");
+    expect(
+      await readFile(
+        path.join(expectedDir, ".rp-studio", "starter", "task.md"),
+        "utf8",
+      ),
+    ).toBe("# Task\n");
 
     const summary = formatPullSuccess(result.data, cwd);
     expect(summary).toContain("Pulled: MedSlot: Atomic Appointment Booking");

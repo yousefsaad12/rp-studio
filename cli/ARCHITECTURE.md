@@ -25,6 +25,7 @@ flowchart LR
   PullCmd["commands/pull.ts\n(runPull, formatPullSuccess)"]
 
   Staging["Atomic Staging\n(src/workspace/staging.ts)"]
+  Snapshot["Starter Snapshot\n(src/workspace/snapshot.ts)"]
   Manifest["Manifest Loader\n(src/workspace/manifest.ts)"]
   Fetcher["ScenarioFetcher\n(src/workspace/fetcher.ts)"]
   DockerClient["Docker CLI Client\n(src/docker/client.ts)"]
@@ -46,8 +47,10 @@ flowchart LR
   PullCmd --> DockerClient
   PullCmd --> DockerExtract
   PullCmd --> Staging
+  PullCmd --> Snapshot
   PullCmd --> Manifest
   Staging --> Lib
+  Snapshot --> Lib
   DockerExtract --> TarUnpack["Tar Stream Unpacker\n(src/docker/tar.ts)"]
   DockerClient --> Exec["OS Process Runner\n(src/docker/exec.ts)"]
   DockerClient --> Errors["Docker Error Classifiers\n(src/docker/errors.ts)"]
@@ -66,7 +69,7 @@ flowchart LR
 2. **Guard Target (`src/workspace/staging.ts`):** Validate target folder (`lstat` blocks root, `cwd`/ancestors, symlinks, files, and non-empty dirs without `--force`).
 3. **Prepare Image (`src/docker/client.ts`):** Check `docker info`, then stream `docker pull` (or verify local cache via `docker image inspect` when `--no-pull` is passed).
 4. **Stage & Extract (`src/workspace/staging.ts` + `src/docker/extract.ts` + `src/docker/tar.ts`):** Open hidden sibling temp folder in `path.dirname(targetDir)`, stream `/app` out via locked-down `docker run --entrypoint tar` (skipping `node_modules/`, build dirs, and `*.db*`), and enforce Tar-Slip/allow-list/bomb limits before writing any byte.
-5. **Verify & Commit (`src/workspace/manifest.ts` + `src/workspace/staging.ts`):** Validate `assessment.yaml` inside staging, then atomically rename/backup-swap into place (or clean up staging automatically on any failure).
+5. **Verify, Snapshot & Commit (`src/workspace/manifest.ts` + `snapshot.ts` + `staging.ts`):** Validate `assessment.yaml` inside staging, save clean `.rp-studio/starter/` + SHA-256 `snapshot.json`, then atomically rename/backup-swap into place (or clean up staging automatically on any failure).
 6. **Report (`src/commands/pull.ts`):** Print scenario title, image ref, file count/size, target directory, and next steps.
 
 ---
@@ -90,7 +93,10 @@ cli/
 │   ├── workspace/                # Scenario resolution, manifest loading, staging & snapshots
 │   │   ├── fetcher.ts            # ScenarioFetcher interface + M1 RegistryScenarioFetcher
 │   │   ├── manifest.ts           # I/O: reads & validates assessment.yaml (Result pattern)
-│   │   └── staging.ts            # Target dir guard + Execute-Around withSiblingStage() transaction
+│   │   ├── staging.ts            # Target dir guard + Execute-Around withSiblingStage() transaction
+│   │   ├── walk.ts               # Workspace file walker, ignore rules, path containment & SHA-256
+│   │   ├── snapshot.ts           # .rp-studio/starter/ copy, snapshot.json save/load & change scan
+│   │   └── reset.ts              # Workspace reset primitive (restore, prune added, wipe *.db*)
 │   ├── docker/                   # OS process runner, Docker client & hardened tar extractor
 │   │   ├── exec.ts               # Hardened OS process runner (PATH-only Windows exec, timeouts, 8 KB stderr)
 │   │   ├── errors.ts             # Pure Docker arg validation, ANSI-safe stderr summary, failure classifiers
@@ -107,7 +113,9 @@ cli/
     │   └── pull.test.ts          # End-to-end pull orchestration, --no-pull, --force rollback tests
     ├── workspace/
     │   ├── fetcher.test.ts       # Unit + security boundary tests for slug/stack/version/registry
-    │   └── staging.test.ts       # Target dir guards + atomic sibling staging/swap tests
+    │   ├── staging.test.ts       # Target dir guards + atomic sibling staging/swap tests
+    │   ├── snapshot.test.ts      # Snapshot save/load, change scan & traversal guard tests
+    │   └── reset.test.ts         # Workspace reset, *.db* cleanup & symlink safety tests
     ├── docker/
     │   ├── exec.test.ts          # Real child-process tests (ENOENT, 128 KB pipe cap, timeout kill)
     │   ├── errors.test.ts        # Validation, ANSI stripping, daemon-vs-not-found, Ctrl+C tests
@@ -147,7 +155,8 @@ cli/
 | `src/docker/exec.ts` | Command injection, Windows CWD binary hijacking, OS pipe deadlock, memory bloat, hung processes & zombie timers | `spawn(..., { shell: false })`, `resolveExecutable()` (`PATH`-only `.exe`), `stdio: ["ignore", "ignore", "pipe"]`, 8 KB bounded draining `stderr`, `SIGTERM → 2s → SIGKILL` with `.unref()` + `settled` guard, `windowsHide: true`. |
 | `src/docker/errors.ts` & `client.ts` | Defense-in-depth arg injection, terminal/log injection, daemon-down misclassified as missing image, `Ctrl+C` false failures | `validateImageRefArg()` with `JSON.stringify()`, ANSI/OSC-stripping `summarizeStderr()`, daemon-connection-first `isImageNotFoundResult()`, cross-platform `SIGINT`/`130`/`0xC000013A` `isPullCancelledResult()`. |
 | `src/docker/tar.ts` & `extract.ts` | Arbitrary code execution during extract, silent network pull, Tar-Slip (`../`), symlink/hardlink/FIFO escape, tar bombs, stream/child-exit races | `docker run --rm --pull=never --network=none --read-only --entrypoint tar` (`extract.ts`), `tar` v8 `strict: true` + `preservePaths: false` + `onEntry` allow-list (`File`/`OldFile`/`Directory`) + `5,000` entry & `100 MiB` caps (`tar.ts`), immediate child `SIGTERM→SIGKILL` on abort. |
-| `src/workspace/staging.ts` & `commands/pull.ts` | Destructive overwrites, symlink/root/`cwd` clobbering, half-extracted broken folders, Windows/Linux `EXDEV` cross-device rename errors | `lstat` target checks (blocks symlinks, files, root, `cwd`/ancestors on `win32`/`darwin`/`linux`), fail-closed non-empty check (`--force` required), hidden sibling staging in `path.dirname(targetDir)`, post-extract `loadManifest()` before backup-swap commit with rollback on failure. |
+| `src/workspace/staging.ts` & `commands/pull.ts` | Destructive overwrites, symlink/root/`cwd` clobbering, half-extracted broken folders, Windows/Linux `EXDEV` cross-device rename errors | `lstat` target checks (blocks symlinks, files, root, `cwd`/ancestors on `win32`/`darwin`/`linux`), fail-closed non-empty check (`--force` required), hidden sibling staging in `path.dirname(targetDir)`, post-extract `loadManifest()` + `saveStarterSnapshot()` before backup-swap commit with rollback on failure. |
+| `src/workspace/{walk,snapshot,reset}.ts` | Tampered `snapshot.json` path traversal (`../../`), symlink escape on scan/reset, Windows `EBUSY` DB locks, `.git/` clobbering | Strict POSIX relative path validation + `resolveContainedPath()` containment checks (`walk.ts`), `withFileTypes` symlink skip/safe-unlink, ignores `.git`/`node_modules`/build dirs, pre-flight backup verification + `*.db*` wipe on reset with actionable `EBUSY`/`EPERM` message (`reset.ts`). |
 
 ---
 
@@ -162,7 +171,7 @@ cli/
   - [x] Step 2A: `src/docker/exec.ts`, `src/docker/errors.ts`, `src/docker/client.ts` + paired tests (`exec.test.ts` 6, `errors.test.ts` 12, `client.test.ts` 12 — 52 total CLI tests passing).
   - [x] Step 2B: `src/docker/tar.ts` + `src/docker/extract.ts` + dedicated `cli/tests/` layout (`tar.test.ts` 6, `extract.test.ts` 7 — 65 total CLI tests passing).
   - [x] Step 3: `src/lib/utils.ts`, `src/workspace/staging.ts`, `src/commands/pull.ts`, `tests/workspace/staging.test.ts` (7), `tests/commands/pull.test.ts` (6), wired into `src/cli.ts` + 4-domain folder structure refactor — 79 total CLI tests passing.
-  - [ ] Step 4: `src/workspace/snapshot.ts` + `tests/workspace/snapshot.test.ts` wired into `rps pull`.
+  - [x] Step 4: `src/workspace/{walk,snapshot,reset}.ts` + `tests/workspace/{snapshot,reset}.test.ts` (7 tests) wired into `rps pull` — 86 total CLI tests passing.
   - [ ] Step 5: `src/commands/diff.ts` + `src/commands/reset.ts` + final docs & PR into `cli`.
 - [ ] **Block 5 — `rps up`, `rps down`, `rps repro`**
 - [ ] **Block 6 — `rps test`**

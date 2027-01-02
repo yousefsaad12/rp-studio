@@ -15,6 +15,7 @@ import {
   type ScenarioFetcher,
 } from "../workspace/fetcher.js";
 import { formatManifestError, loadManifest } from "../workspace/manifest.js";
+import { saveStarterSnapshot } from "../workspace/snapshot.js";
 import {
   StagingError,
   validateTargetDir,
@@ -61,7 +62,8 @@ export type PullFailureStage =
   | "target-dir"
   | "docker"
   | "extract"
-  | "manifest";
+  | "manifest"
+  | "snapshot";
 
 export type PullResult =
   | { ok: true; data: PullData }
@@ -156,6 +158,7 @@ export async function runPull(
         const extracted = await extractFn(resolved.scenario.imageRef, stageDir);
         assertOk(extracted, "extract");
         const manifest = await verifyExtractedManifest(stageDir);
+        assertOk(await saveStarterSnapshot(stageDir), "snapshot");
         return { extracted, manifest };
       },
     );
