@@ -15,7 +15,8 @@ Candidate-facing, cross-platform CLI for inspecting, pulling, running, reproduci
 - `rps diff [dir] [--stat] [--json]` — Show added/modified/deleted files and unified line diffs against the initial starter snapshot.
 - `rps reset [dir] [-y, --yes]` — Restore modified/deleted starter files, delete added files, and wipe runtime `*.db*` files (shows dry-run preview unless `--yes` is passed).
 - `rps up [dir] [--build]` — Start the scenario container detached (`--no-build` by default), poll `/api/health` with fast crash detection + tail logs on failure, and print the ready React UI & API URLs.
-- *In progress (Block 5):* `rps down`, `rps repro` (next up on `feat/cli-runtime`).
+- `rps down [dir] [-v, --volumes]` — Stop the scenario container cleanly (`--remove-orphans`), freeing ports and DB locks (works even if `assessment.yaml` is broken).
+- `rps repro [dir]` — Run the scenario's live bug reproduction script (`manifest.commands.repro`) inside the running container and forward its exit code cleanly.
 
 ## Quick Start (from repo root)
 
@@ -32,6 +33,8 @@ node cli/dist/index.js diff ./my-attempt
 node cli/dist/index.js diff ./my-attempt --stat
 node cli/dist/index.js reset ./my-attempt --yes
 node cli/dist/index.js up ./my-attempt
+node cli/dist/index.js repro ./my-attempt
+node cli/dist/index.js down ./my-attempt
 ```
 
 ## Documentation

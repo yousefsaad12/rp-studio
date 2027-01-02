@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { Command } from "commander";
 import { registerDiffCommand } from "./commands/diff.js";
+import { registerDownCommand } from "./commands/down.js";
 import { registerInfoCommand } from "./commands/info.js";
 import { registerPullCommand } from "./commands/pull.js";
+import { registerReproCommand } from "./commands/repro.js";
 import { registerResetCommand } from "./commands/reset.js";
 import { registerUpCommand } from "./commands/up.js";
 
@@ -35,5 +37,7 @@ export function createProgram(): Command {
   registerDiffCommand(cmd);
   registerResetCommand(cmd);
   registerUpCommand(cmd);
+  registerDownCommand(cmd);
+  registerReproCommand(cmd);
   return cmd;
 }

@@ -26,6 +26,8 @@ flowchart LR
   DiffCmd["commands/diff.ts\n(runDiff, formatDiffOutput)"]
   ResetCmd["commands/reset.ts\n(runReset, formatResetSuccess)"]
   UpCmd["commands/up.ts\n(runUp, formatUpSuccess)"]
+  DownCmd["commands/down.ts\n(runDown, formatDownSuccess)"]
+  ReproCmd["commands/repro.ts\n(runRepro)"]
 
   Staging["Atomic Staging\n(src/workspace/staging.ts)"]
   Snapshot["Starter Snapshot\n(src/workspace/snapshot.ts)"]
@@ -47,6 +49,8 @@ flowchart LR
   CLI --> DiffCmd
   CLI --> ResetCmd
   CLI --> UpCmd
+  CLI --> DownCmd
+  CLI --> ReproCmd
 
   InfoCmd --> Manifest
   InfoCmd --> Lib
@@ -66,6 +70,13 @@ flowchart LR
   UpCmd --> ComposeClient
   UpCmd --> Health
   UpCmd --> Lib
+  DownCmd --> Preflight
+  DownCmd --> ComposeClient
+  DownCmd --> Lib
+  ReproCmd --> Manifest
+  ReproCmd --> Preflight
+  ReproCmd --> ComposeClient
+  ReproCmd --> Lib
   Preflight --> DockerClient
   Preflight --> ComposeClient
   ComposeClient --> Exec
@@ -101,7 +112,7 @@ flowchart LR
 
 ---
 
-## 3. Current File Map (Block 5 In Progress — `feat/cli-runtime`)
+## 3. Current File Map (Block 5 Complete — `feat/cli-runtime`)
 
 ```text
 cli/
@@ -119,7 +130,9 @@ cli/
 │   │   ├── pull.ts               # runPull(), formatPullSuccess(), registerPullCommand()
 │   │   ├── diff.ts               # runDiff(), formatDiffOutput(), registerDiffCommand()
 │   │   ├── reset.ts              # runReset(), formatResetSuccess(), registerResetCommand()
-│   │   └── up.ts                 # runUp(), formatUpSuccess(), registerUpCommand()
+│   │   ├── up.ts                 # runUp(), formatUpSuccess(), registerUpCommand()
+│   │   ├── down.ts               # runDown(), formatDownSuccess(), registerDownCommand()
+│   │   └── repro.ts              # runRepro(), registerReproCommand()
 │   ├── workspace/                # Scenario resolution, manifest loading, staging, snapshots & diff
 │   │   ├── fetcher.ts            # ScenarioFetcher interface + M1 RegistryScenarioFetcher
 │   │   ├── manifest.ts           # I/O: reads & validates assessment.yaml (Result pattern)
@@ -148,7 +161,9 @@ cli/
     │   ├── pull.test.ts          # End-to-end pull orchestration, --no-pull, --force rollback tests
     │   ├── diff.test.ts          # rps diff formatting, --stat, and missing-snapshot tests
     │   ├── reset.test.ts         # rps reset confirmation guard, --yes reset & diff-empty tests
-    │   └── up.test.ts            # rps up flow, pre-Docker SSRF block, crash tail logs & Ctrl+C tests
+    │   ├── up.test.ts            # rps up flow, pre-Docker SSRF block, crash tail logs & Ctrl+C tests
+    │   ├── down.test.ts          # rps down manifest-free teardown & --volumes tests
+    │   └── repro.test.ts         # rps repro not-running guard, exit-code forwarding & Ctrl+C tests
     ├── workspace/
     │   ├── fetcher.test.ts       # Unit + security boundary tests for slug/stack/version/registry
     │   ├── staging.test.ts       # Target dir guards + atomic sibling staging/swap tests
@@ -183,7 +198,7 @@ cli/
 | **Injectable I/O Port** | `CommandExecutor` (`src/docker/client.ts`), `PullDependencies` (`src/commands/pull.ts`) | Allows deterministic millisecond unit tests for `ENOENT`, timeouts, `SIGINT`, and daemon errors without requiring Docker Desktop running. |
 | **Composition over Duplication** | `InfoData` embeds `manifest: AssessmentManifest`; `src/lib/` holds `constants.ts` & `utils.ts` | Eliminates schema drift with `@rp-studio/shared` and keeps module dependencies strictly one-way (`commands/* → workspace/* & docker/* → lib/*`). |
 | **Execute-Around (Loan Pattern)** | `withSiblingStage()` (`src/workspace/staging.ts`) | Wraps staging creation, atomic backup-swap commit, and `finally` cleanup in one reusable transaction boundary so callers cannot forget cleanup. |
-| **TypeScript Assertion Narrowing** | `createStageGuard<S>()` (`src/lib/stage.ts`), used in `commands/pull.ts` & `commands/up.ts` | Narrows any `{ ok: true } \| { ok: false; message: string }` union with zero `as` casts and command-scoped error types, keeping command pipelines flat while preserving typed Result boundaries. |
+| **TypeScript Assertion Narrowing** | `createStageGuard<S>()` (`src/lib/stage.ts`), used in `commands/{pull,up,down,repro}.ts` | Narrows any `{ ok: true } \| { ok: false; message: string }` union with zero `as` casts and command-scoped error types, keeping command pipelines flat while preserving typed Result boundaries. |
 | **Pure Core / Imperative Shell** | `runInfo` & `formatScenarioInfo` vs `registerInfoCommand` | Lets unit tests verify business logic and formatting directly without mocking `stdout`/`stderr`. |
 | **Single Source of Truth** | `getCliVersion()` via `import.meta.url` | Reads `cli/package.json` at runtime without breaking `tsconfig.json`'s `rootDir: "src"` (`TS6059`). |
 
@@ -216,8 +231,8 @@ cli/
   - [x] Step 3: `src/lib/utils.ts`, `src/workspace/staging.ts`, `src/commands/pull.ts`, `tests/workspace/staging.test.ts` (7), `tests/commands/pull.test.ts` (6), wired into `src/cli.ts` + 4-domain folder structure refactor — 79 total CLI tests passing.
   - [x] Step 4: `src/workspace/{walk,snapshot,reset}.ts` + `tests/workspace/{snapshot,reset}.test.ts` (7 tests) wired into `rps pull` — 86 total CLI tests passing.
   - [x] Step 5: `src/workspace/diff.ts`, `src/commands/{diff,reset}.ts` + paired tests (`diff.test.ts` 5, `commands/diff.test.ts` 3, `commands/reset.test.ts` 3, `cli.test.ts` +1 — 98 total CLI tests passing).
-- [ ] **Block 5 — `rps up`, `rps down`, `rps repro`** *(in progress on `feat/cli-runtime`)*
+- [x] **Block 5 — `rps up`, `rps down`, `rps repro`** *(complete on `feat/cli-runtime`)*
   - [x] Step 5A: `src/docker/{exec,errors,health,compose,preflight}.ts`, `src/lib/stage.ts` + paired tests.
-  - [ ] Step 5B: `src/commands/up.ts` (`up.test.ts` 5 — 123 total CLI tests passing); `commands/down.ts` & `commands/repro.ts` next.
+  - [x] Step 5B: `src/commands/{up,down,repro}.ts` + paired tests (`up.test.ts` 5, `down.test.ts` 4, `repro.test.ts` 4 — 131 total CLI tests passing).
 - [ ] **Block 6 — `rps test`**
 - [ ] **Block 7 — `rps report`, `rps hint`, `rps debrief`**

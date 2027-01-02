@@ -40,7 +40,7 @@
 
 - **Block 3 (Done):** `rp-studio info [dir] [--json] [--registry <url>]` — Load `[dir]/assessment.yaml` via `@rp-studio/shared` and display title, slug, version, difficulty, timebox, XP reward, stack details, healthcheck, commands, and Docker image ref.
 - **Block 4 (Done):** `rp-studio pull <slug> --stack=<stack>`, `rp-studio diff`, `rp-studio reset` — Download pre-built scenario image + extract starter workspace, diff edits, and reset cleanly.
-- **Block 5 (In Progress):** `rp-studio up`, `rp-studio down`, `rp-studio repro` — Manage Docker Compose lifecycle, wait for `/api/health`, and run the live reproduction script.
+- **Block 5 (Done):** `rp-studio up`, `rp-studio down`, `rp-studio repro` — Manage Docker Compose lifecycle, wait for `/api/health`, and run the live reproduction script.
 - **Block 6:** `rp-studio test` — Multi-runner local grader inside the container with integrity verification and timeout capture.
 - **Block 7:** `rp-studio report`, `rp-studio hint`, `rp-studio debrief` — Scorecard persistence, progressive hints, and post-attempt debrief.
 - **Milestone 2:** `rp-studio login`, `rp-studio submit` — Authenticate and sync verified score & XP online.
@@ -203,12 +203,13 @@ rps repro [dir]
 - **Bounded Output Capture (`src/docker/exec.ts`):** Intent-based `"capture-output"` mode caps both `stdout` and `stderr` at `16 KiB` while continuously draining pipes; `getServiceLogs()` strips ANSI/OSC escapes before printing crash diagnostics.
 - **Socket & Signal Hygiene (`src/docker/health.ts`):** Cancels `response.body` on every probe (prevents Undici socket leaks), bounds each probe with `AbortSignal.any([signal, AbortSignal.timeout(...)])`, and cleans up temporary `SIGINT` listeners in `finally`.
 
-### Block 5 Step-by-Step Build Plan (In Progress — `feat/cli-runtime`)
+### Block 5 Step-by-Step Build Plan (Completed — `feat/cli-runtime`)
 
 - [x] **Step 5A — Compose v2 Adapter, Preflight & Health Poller (`src/docker/{exec,errors,health,compose,preflight}.ts` + `src/lib/stage.ts` + paired tests):** Added `cwd` + bounded `"capture-output"` mode to `exec.ts`, generalized `classifyCommonFailure()` & `isInterruptedResult()` in `errors.ts`, built SSRF-safe `waitForHealth()`, `ComposeClient` adapter (unified `runCompose()` spec helper), `ensureComposeFile()`/`ensureComposeReady()` preflight, and shared `createStageGuard<S>()`.
-- [ ] **Step 5B — `rps up`, `rps down`, `rps repro` Commands (`src/commands/{up,down,repro}.ts` + tests + `src/cli.ts` wiring):**
-  - [x] `rps up [dir] [--build]` (`src/commands/up.ts` + `tests/commands/up.test.ts`, wired into `src/cli.ts` — 123 total CLI tests passing).
-  - [ ] `rps down [dir] [--volumes]` + `rps repro [dir]` + final docs & PR targeting `cli`.
+- [x] **Step 5B — `rps up`, `rps down`, `rps repro` Commands (`src/commands/{up,down,repro}.ts` + tests + `src/cli.ts` wiring):**
+  - [x] `rps up [dir] [--build]` (`src/commands/up.ts` + `tests/commands/up.test.ts`).
+  - [x] `rps down [dir] [-v, --volumes]` (`src/commands/down.ts` + `tests/commands/down.test.ts`).
+  - [x] `rps repro [dir]` (`src/commands/repro.ts` + `tests/commands/repro.test.ts`) + `tests/cli.test.ts` `--help` coverage + full monorepo build & tests passing.
 
 ---
 
