@@ -8,7 +8,7 @@ import {
 } from "./errors.js";
 import {
   spawnCommand,
-  type CommandExecOptions,
+  type CommandExecMode,
   type CommandExecResult,
   type CommandExecutor,
 } from "./exec.js";
@@ -39,46 +39,21 @@ export interface ComposeFailure {
 }
 
 export type ComposeActionResult = { ok: true } | ComposeFailure;
-export type ComposeRunningResult =
-  | { ok: true; running: boolean }
-  | ComposeFailure;
+export type ComposeRunningResult = { ok: true; running: boolean } | ComposeFailure;
 export type ComposeLogsResult = { ok: true; logs: string } | ComposeFailure;
 
 export interface ComposeClient {
   checkCompose(): Promise<ComposeActionResult>;
-  up(
-    projectDir: string,
-    options?: { build?: boolean },
-  ): Promise<ComposeActionResult>;
-  down(
-    projectDir: string,
-    options?: { volumes?: boolean },
-  ): Promise<ComposeActionResult>;
-  isServiceRunning(
-    projectDir: string,
-    service?: string,
-  ): Promise<ComposeRunningResult>;
-  getServiceLogs(
-    projectDir: string,
-    service?: string,
-    tailLines?: number,
-  ): Promise<ComposeLogsResult>;
-  execService(
-    projectDir: string,
-    service: string,
-    command: string,
-  ): Promise<ComposeActionResult>;
+  up(projectDir: string, options?: { build?: boolean }): Promise<ComposeActionResult>;
+  down(projectDir: string, options?: { volumes?: boolean }): Promise<ComposeActionResult>;
+  isServiceRunning(projectDir: string, service?: string): Promise<ComposeRunningResult>;
+  getServiceLogs(projectDir: string, service?: string, tailLines?: number): Promise<ComposeLogsResult>;
+  execService(projectDir: string, service: string, command: string): Promise<ComposeActionResult>;
 }
 
 export function buildComposeBaseArgs(projectDir: string): string[] {
   const resolved = path.resolve(projectDir);
-  return [
-    "compose",
-    "-f",
-    path.join(resolved, COMPOSE_FILENAME),
-    "--project-directory",
-    resolved,
-  ];
+  return ["compose", "-f", path.join(resolved, COMPOSE_FILENAME), "--project-directory", resolved];
 }
 
 function invalidServiceFailure(service: string): ComposeFailure | null {
@@ -90,32 +65,39 @@ function invalidServiceFailure(service: string): ComposeFailure | null {
   };
 }
 
-function withDetail(base: string, stderr: string): string {
-  const detail = summarizeStderr(stderr);
-  return detail ? `${base} Details: ${detail}` : base;
-}
-
-interface RunComposeSpec {
-  args: readonly string[];
-  execOptions: CommandExecOptions;
+interface ComposeCallSpec {
+  projectDir?: string;
+  subArgs: readonly string[];
+  mode: CommandExecMode;
+  timeoutMs?: number;
   actionLabel: string;
+  failurePrefix: string;
   failureKind?: ComposeFailureKind;
   cancelledMessage?: string;
-  formatFailure: (result: CommandExecResult) => string;
+  extraHint?: (stderr: string) => string;
+  includeStderr?: boolean;
 }
 
 export function createComposeClient(
   exec: CommandExecutor = spawnCommand,
 ): ComposeClient {
   async function runCompose(
-    spec: RunComposeSpec,
+    spec: ComposeCallSpec,
   ): Promise<{ ok: true; result: CommandExecResult } | ComposeFailure> {
-    const result = await exec("docker", spec.args, spec.execOptions);
-    const common = classifyCommonFailure(
-      result,
-      spec.actionLabel,
-      "compose-failed",
-    );
+    const resolvedDir =
+      spec.projectDir !== undefined ? path.resolve(spec.projectDir) : undefined;
+    const args =
+      resolvedDir !== undefined
+        ? [...buildComposeBaseArgs(resolvedDir), ...spec.subArgs]
+        : ["compose", ...spec.subArgs];
+
+    const result = await exec("docker", args, {
+      mode: spec.mode,
+      ...(spec.timeoutMs !== undefined ? { timeoutMs: spec.timeoutMs } : {}),
+      ...(resolvedDir !== undefined ? { cwd: resolvedDir } : {}),
+    });
+
+    const common = classifyCommonFailure(result, spec.actionLabel, "compose-failed");
     if (common !== null) return common;
     if (result.exitCode === 0) return { ok: true, result };
 
@@ -128,122 +110,72 @@ export function createComposeClient(
       };
     }
 
+    const hint = spec.extraHint ? spec.extraHint(result.stderr) : "";
+    const detail = spec.includeStderr === false ? undefined : summarizeStderr(result.stderr);
+    const base = `${spec.failurePrefix} (${formatExitDetail(result)}).${hint}`;
     return {
       ok: false,
       kind: spec.failureKind ?? "compose-failed",
       ...(result.exitCode !== null ? { exitCode: result.exitCode } : {}),
-      message: spec.formatFailure(result),
+      message: detail ? `${base} Details: ${detail}` : base,
     };
   }
 
   return {
     async checkCompose(): Promise<ComposeActionResult> {
       const res = await runCompose({
-        args: ["compose", "version"],
-        execOptions: {
-          mode: "capture-stderr",
-          timeoutMs: DEFAULT_COMPOSE_CHECK_TIMEOUT_MS,
-        },
+        subArgs: ["version"],
+        mode: "capture-stderr",
+        timeoutMs: DEFAULT_COMPOSE_CHECK_TIMEOUT_MS,
         actionLabel: "Docker Compose check",
         failureKind: "compose-unavailable",
-        formatFailure: (r) =>
-          withDetail(
-            `Docker Compose v2 is not available (${formatExitDetail(r)}). Install or enable the Docker Compose v2 plugin.`,
-            r.stderr,
-          ),
+        failurePrefix: "Docker Compose v2 is not available",
+        extraHint: () => " Install or enable the Docker Compose v2 plugin.",
       });
       return res.ok ? { ok: true } : res;
     },
 
-    async up(
-      projectDir: string,
-      options: { build?: boolean } = {},
-    ): Promise<ComposeActionResult> {
-      const resolved = path.resolve(projectDir);
+    async up(projectDir, options = {}): Promise<ComposeActionResult> {
       const build = Boolean(options.build);
       const res = await runCompose({
-        args: [
-          ...buildComposeBaseArgs(resolved),
-          "up",
-          "-d",
-          build ? "--build" : "--no-build",
-        ],
-        execOptions: build
-          ? { mode: "inherit", cwd: resolved }
-          : {
-              mode: "capture-stderr",
-              timeoutMs: DEFAULT_COMPOSE_UP_TIMEOUT_MS,
-              cwd: resolved,
-            },
+        projectDir,
+        subArgs: ["up", "-d", build ? "--build" : "--no-build"],
+        mode: build ? "inherit" : "capture-stderr",
+        ...(build ? {} : { timeoutMs: DEFAULT_COMPOSE_UP_TIMEOUT_MS }),
         actionLabel: "Docker Compose up",
+        failurePrefix: "Failed to start scenario container",
         cancelledMessage: "Container startup was cancelled.",
-        formatFailure: (r) => {
-          const hint = PORT_CONFLICT_PATTERN.test(r.stderr)
+        extraHint: (stderr) =>
+          PORT_CONFLICT_PATTERN.test(stderr)
             ? " Another process or scenario is using the required port — stop it (e.g. 'rps down') and try again."
-            : "";
-          return withDetail(
-            `Failed to start scenario container (${formatExitDetail(r)}).${hint}`,
-            r.stderr,
-          );
-        },
+            : "",
       });
       return res.ok ? { ok: true } : res;
     },
 
-    async down(
-      projectDir: string,
-      options: { volumes?: boolean } = {},
-    ): Promise<ComposeActionResult> {
-      const resolved = path.resolve(projectDir);
+    async down(projectDir, options = {}): Promise<ComposeActionResult> {
       const res = await runCompose({
-        args: [
-          ...buildComposeBaseArgs(resolved),
-          "down",
-          "--remove-orphans",
-          ...(options.volumes ? ["-v"] : []),
-        ],
-        execOptions: {
-          mode: "capture-stderr",
-          timeoutMs: DEFAULT_COMPOSE_DOWN_TIMEOUT_MS,
-          cwd: resolved,
-        },
+        projectDir,
+        subArgs: ["down", "--remove-orphans", ...(options.volumes ? ["-v"] : [])],
+        mode: "capture-stderr",
+        timeoutMs: DEFAULT_COMPOSE_DOWN_TIMEOUT_MS,
         actionLabel: "Docker Compose down",
-        formatFailure: (r) =>
-          withDetail(
-            `Failed to stop scenario container (${formatExitDetail(r)}).`,
-            r.stderr,
-          ),
+        failurePrefix: "Failed to stop scenario container",
       });
       return res.ok ? { ok: true } : res;
     },
 
-    async isServiceRunning(
-      projectDir: string,
-      service: string = DEFAULT_APP_SERVICE,
-    ): Promise<ComposeRunningResult> {
+    async isServiceRunning(projectDir, service = DEFAULT_APP_SERVICE): Promise<ComposeRunningResult> {
       const badName = invalidServiceFailure(service);
       if (badName) return badName;
 
-      const resolved = path.resolve(projectDir);
       const res = await runCompose({
-        args: [
-          ...buildComposeBaseArgs(resolved),
-          "ps",
-          "--status",
-          "running",
-          "--services",
-        ],
-        execOptions: {
-          mode: "capture-output",
-          timeoutMs: DEFAULT_COMPOSE_CHECK_TIMEOUT_MS,
-          cwd: resolved,
-        },
+        projectDir,
+        subArgs: ["ps", "--status", "running", "--services"],
+        mode: "capture-output",
+        timeoutMs: DEFAULT_COMPOSE_CHECK_TIMEOUT_MS,
         actionLabel: "Docker Compose status",
-        formatFailure: (r) =>
-          withDetail(
-            `Failed to check container status (${formatExitDetail(r)}).`,
-            r.stderr,
-          ),
+        failurePrefix: "Failed to check container status",
       });
       if (!res.ok) return res;
 
@@ -254,36 +186,18 @@ export function createComposeClient(
       return { ok: true, running };
     },
 
-    async getServiceLogs(
-      projectDir: string,
-      service: string = DEFAULT_APP_SERVICE,
-      tailLines: number = 25,
-    ): Promise<ComposeLogsResult> {
+    async getServiceLogs(projectDir, service = DEFAULT_APP_SERVICE, tailLines = 25): Promise<ComposeLogsResult> {
       const badName = invalidServiceFailure(service);
       if (badName) return badName;
 
       const safeTail = Math.max(1, Math.min(200, Math.floor(tailLines)));
-      const resolved = path.resolve(projectDir);
       const res = await runCompose({
-        args: [
-          ...buildComposeBaseArgs(resolved),
-          "logs",
-          "--no-color",
-          "--tail",
-          String(safeTail),
-          service,
-        ],
-        execOptions: {
-          mode: "capture-output",
-          timeoutMs: DEFAULT_COMPOSE_CHECK_TIMEOUT_MS,
-          cwd: resolved,
-        },
+        projectDir,
+        subArgs: ["logs", "--no-color", "--tail", String(safeTail), service],
+        mode: "capture-output",
+        timeoutMs: DEFAULT_COMPOSE_CHECK_TIMEOUT_MS,
         actionLabel: "Docker Compose logs",
-        formatFailure: (r) =>
-          withDetail(
-            `Failed to read container logs (${formatExitDetail(r)}).`,
-            r.stderr,
-          ),
+        failurePrefix: "Failed to read container logs",
       });
       if (!res.ok) return res;
 
@@ -298,11 +212,7 @@ export function createComposeClient(
       return { ok: true, logs };
     },
 
-    async execService(
-      projectDir: string,
-      service: string,
-      command: string,
-    ): Promise<ComposeActionResult> {
+    async execService(projectDir, service, command): Promise<ComposeActionResult> {
       const badName = invalidServiceFailure(service);
       if (badName) return badName;
       if (!command.trim()) {
@@ -313,22 +223,14 @@ export function createComposeClient(
         };
       }
 
-      const resolved = path.resolve(projectDir);
       const res = await runCompose({
-        args: [
-          ...buildComposeBaseArgs(resolved),
-          "exec",
-          "-T",
-          service,
-          "sh",
-          "-c",
-          command,
-        ],
-        execOptions: { mode: "inherit", cwd: resolved },
+        projectDir,
+        subArgs: ["exec", "-T", service, "sh", "-c", command],
+        mode: "inherit",
         actionLabel: "Docker Compose exec",
+        failurePrefix: `Command inside '${service}' container failed`,
         cancelledMessage: "Command execution inside container was cancelled.",
-        formatFailure: (r) =>
-          `Command inside '${service}' container ${formatExitDetail(r)}.`,
+        includeStderr: false,
       });
       return res.ok ? { ok: true } : res;
     },
