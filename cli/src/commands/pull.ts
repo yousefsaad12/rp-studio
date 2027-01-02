@@ -2,6 +2,7 @@ import path from "node:path";
 import type { AssessmentManifest, StackProfile } from "@rp-studio/shared";
 import type { Command } from "commander";
 import { DEFAULT_REGISTRY } from "../lib/constants.js";
+import { createStageGuard, type StageGuard } from "../lib/stage.js";
 import { defaultDockerClient, type DockerClient } from "../docker/client.js";
 import {
   extractWorkspace,
@@ -69,41 +70,24 @@ export type PullResult =
   | { ok: true; data: PullData }
   | { ok: false; stage: PullFailureStage; message: string };
 
-class PullStageError extends Error {
-  readonly stage: PullFailureStage;
-
-  constructor(stage: PullFailureStage, message: string) {
-    super(message);
-    this.name = "PullStageError";
-    this.stage = stage;
-  }
-}
-
-function assertOk(
-  result: { ok: true } | { ok: false; message: string },
-  stage: PullFailureStage,
-): asserts result is { ok: true } {
-  if (!result.ok) {
-    throw new PullStageError(stage, result.message);
-  }
-}
+const pullStage: StageGuard<PullFailureStage> = createStageGuard();
 
 async function ensureImageReady(
   dockerClient: DockerClient,
   imageRef: string,
   shouldPull: boolean,
 ): Promise<void> {
-  assertOk(await dockerClient.checkDaemon(), "docker");
+  pullStage.assertOk(await dockerClient.checkDaemon(), "docker");
 
   if (shouldPull) {
-    assertOk(await dockerClient.pullImage(imageRef), "docker");
+    pullStage.assertOk(await dockerClient.pullImage(imageRef), "docker");
     return;
   }
 
   const imageCheck = await dockerClient.imageExists(imageRef);
-  assertOk(imageCheck, "docker");
+  pullStage.assertOk(imageCheck, "docker");
   if (!imageCheck.exists) {
-    throw new PullStageError(
+    pullStage.fail(
       "docker",
       `Docker image '${imageRef}' was not found locally (--no-pull). Run without --no-pull to download it, or build the image locally first.`,
     );
@@ -115,7 +99,7 @@ async function verifyExtractedManifest(
 ): Promise<AssessmentManifest> {
   const result = await loadManifest(stageDir);
   if (!result.ok) {
-    throw new PullStageError(
+    pullStage.fail(
       "manifest",
       `Extracted workspace failed manifest verification:\n${formatManifestError(result)}`,
     );
@@ -139,7 +123,7 @@ export async function runPull(
       ...(options.version !== undefined ? { version: options.version } : {}),
       ...(options.registry !== undefined ? { registry: options.registry } : {}),
     });
-    assertOk(resolved, "resolve");
+    pullStage.assertOk(resolved, "resolve");
 
     const target = await validateTargetDir(
       options.dir ?? resolved.scenario.slug,
@@ -148,7 +132,7 @@ export async function runPull(
         ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
       },
     );
-    assertOk(target, "target-dir");
+    pullStage.assertOk(target, "target-dir");
 
     await ensureImageReady(dockerClient, resolved.scenario.imageRef, shouldPull);
 
@@ -156,9 +140,9 @@ export async function runPull(
       target,
       async (stageDir) => {
         const extracted = await extractFn(resolved.scenario.imageRef, stageDir);
-        assertOk(extracted, "extract");
+        pullStage.assertOk(extracted, "extract");
         const manifest = await verifyExtractedManifest(stageDir);
-        assertOk(await saveStarterSnapshot(stageDir), "snapshot");
+        pullStage.assertOk(await saveStarterSnapshot(stageDir), "snapshot");
         return { extracted, manifest };
       },
     );
@@ -178,7 +162,7 @@ export async function runPull(
       },
     };
   } catch (error: unknown) {
-    if (error instanceof PullStageError) {
+    if (pullStage.isStageError(error)) {
       return { ok: false, stage: error.stage, message: error.message };
     }
     if (error instanceof StagingError) {

@@ -5,16 +5,21 @@ import type { Readable } from "node:stream";
 import { getErrnoCode, toErrorMessage } from "../lib/utils.js";
 
 export const MAX_CAPTURED_STDERR_BYTES = 8_192;
+export const MAX_CAPTURED_OUTPUT_BYTES = 16_384;
 export const SIGKILL_GRACE_MS = 2_000;
 
+export type CommandExecMode = "capture-stderr" | "capture-output" | "inherit";
+
 export interface CommandExecOptions {
-  mode: "capture-stderr" | "inherit";
+  mode: CommandExecMode;
   timeoutMs?: number;
+  cwd?: string;
 }
 
 export interface CommandExecResult {
   exitCode: number | null;
   signal: NodeJS.Signals | null;
+  stdout?: string;
   stderr: string;
   timedOut: boolean;
   errorCode?: string;
@@ -27,18 +32,18 @@ export type CommandExecutor = (
   options: CommandExecOptions,
 ) => Promise<CommandExecResult>;
 
-export interface BoundedStderrCollector {
+export interface BoundedStreamCollector {
   attach(stream: Readable | null): void;
   read(): string;
 }
 
 /**
- * Drains a child's stderr stream continuously (preventing OS pipe deadlocks)
+ * Drains a child's stream continuously (preventing OS pipe deadlocks)
  * while storing at most `maxBytes` in memory.
  */
-export function createStderrCollector(
+export function createBoundedCollector(
   maxBytes: number = MAX_CAPTURED_STDERR_BYTES,
-): BoundedStderrCollector {
+): BoundedStreamCollector {
   const chunks: Buffer[] = [];
   let capturedBytes = 0;
 
@@ -59,6 +64,8 @@ export function createStderrCollector(
     },
   };
 }
+
+export const createStderrCollector = createBoundedCollector;
 
 /**
  * Escalates SIGTERM -> SIGKILL after `graceMs` using an unref'd timer so the
@@ -114,6 +121,14 @@ export function resolveExecutable(command: string): string | null {
   return null;
 }
 
+function stdioForMode(
+  mode: CommandExecMode,
+): "inherit" | ["ignore", "pipe", "pipe"] | ["ignore", "ignore", "pipe"] {
+  if (mode === "inherit") return "inherit";
+  if (mode === "capture-output") return ["ignore", "pipe", "pipe"];
+  return ["ignore", "ignore", "pipe"];
+}
+
 export function spawnCommand(
   command: string,
   args: readonly string[],
@@ -124,6 +139,7 @@ export function spawnCommand(
     return Promise.resolve({
       exitCode: null,
       signal: null,
+      stdout: "",
       stderr: "",
       timedOut: false,
       errorCode: "ENOENT",
@@ -137,7 +153,12 @@ export function spawnCommand(
     let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
     let cancelKillTimer: (() => void) | undefined;
 
-    const stderr = createStderrCollector();
+    const stdout = createBoundedCollector(MAX_CAPTURED_OUTPUT_BYTES);
+    const stderr = createBoundedCollector(
+      options.mode === "capture-output"
+        ? MAX_CAPTURED_OUTPUT_BYTES
+        : MAX_CAPTURED_STDERR_BYTES,
+    );
 
     const finish = (result: CommandExecResult): void => {
       if (settled) return;
@@ -149,12 +170,15 @@ export function spawnCommand(
 
     const child = spawn(executable, [...args], {
       shell: false,
-      stdio:
-        options.mode === "inherit" ? "inherit" : ["ignore", "ignore", "pipe"],
-      windowsHide: options.mode === "capture-stderr",
+      stdio: stdioForMode(options.mode),
+      windowsHide: options.mode !== "inherit",
+      ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
     });
 
-    if (options.mode === "capture-stderr") {
+    if (options.mode === "capture-output") {
+      stdout.attach(child.stdout);
+      stderr.attach(child.stderr);
+    } else if (options.mode === "capture-stderr") {
       stderr.attach(child.stderr);
     }
 
@@ -169,6 +193,7 @@ export function spawnCommand(
       finish({
         exitCode: null,
         signal: null,
+        stdout: stdout.read(),
         stderr: stderr.read(),
         timedOut,
         errorCode: getErrnoCode(error),
@@ -180,6 +205,7 @@ export function spawnCommand(
       finish({
         exitCode,
         signal,
+        stdout: stdout.read(),
         stderr: stderr.read(),
         timedOut,
       });

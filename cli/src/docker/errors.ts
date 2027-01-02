@@ -50,10 +50,14 @@ export function validateImageRefArg(imageRef: string): string | null {
   return null;
 }
 
-export function summarizeStderr(stderr: string): string | undefined {
-  const sanitized = stderr
+export function stripAnsiAndControlChars(text: string): string {
+  return text
     .replace(ANSI_ESCAPE_PATTERN, "")
     .replace(UNSAFE_CONTROL_CHARS_PATTERN, "");
+}
+
+export function summarizeStderr(stderr: string): string | undefined {
+  const sanitized = stripAnsiAndControlChars(stderr);
 
   const lines = sanitized
     .split(/\r?\n/)
@@ -82,11 +86,15 @@ export function formatExitDetail(result: CommandExecResult): string {
   return "exited unexpectedly";
 }
 
-export function classifyCommonFailure(
+export function classifyCommonFailure<K extends string>(
   result: CommandExecResult,
   actionLabel: string,
-  fallbackKind: "daemon-unavailable" | "pull-failed",
-): DockerClientFailure | null {
+  fallbackKind: K,
+): {
+  ok: false;
+  kind: "docker-not-installed" | "timeout" | K;
+  message: string;
+} | null {
   if (result.errorCode === "ENOENT") {
     return {
       ok: false,
@@ -128,10 +136,12 @@ export function isImageNotFoundResult(result: CommandExecResult): boolean {
   );
 }
 
-export function isPullCancelledResult(result: CommandExecResult): boolean {
+export function isInterruptedResult(result: CommandExecResult): boolean {
   return (
     result.signal === "SIGINT" ||
     result.exitCode === 130 ||
     result.exitCode === WINDOWS_CTRL_C_EXIT_CODE
   );
 }
+
+export const isPullCancelledResult = isInterruptedResult;
